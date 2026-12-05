@@ -18,7 +18,8 @@ LINE_OPERATORS = {"eq", "ne", "in"}
 def _line_values(value) -> list[int] | None:
     """The line numbers a filter value names, or None if any is not a number."""
     parts = [part.strip() for part in str(value or "").split(",") if part.strip()]
-    if not parts or not all(part.isdigit() for part in parts):
+    # isdecimal, not isdigit: "²" is a digit that int() refuses.
+    if not parts or not all(part.isdecimal() for part in parts):
         return None
     return [int(part) for part in parts]
 

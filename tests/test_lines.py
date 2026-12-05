@@ -174,3 +174,22 @@ class TestKeepingTheNumbers:
             summary = next(t for t in table_summaries(feed) if t["name"] == "locations")
             assert summary["lines"] is None
             assert query_table(feed, "locations", [], 1, 10, lines=True)["lines"] is None
+
+
+def test_a_feed_with_its_own_line_column_opens_with_it_as_a_column(tmp_path: Path):
+    feed_dir = write(tmp_path / "feed", 'stop_id,_line\nA,"x\ny"\nB,z\n')
+    with opened(feed_dir) as feed:
+        assert feed.tables["stops"] == ["stop_id", "_line"]
+        assert stops_summary(feed)["lines"] is None
+        page = query_table(feed, "stops", [], 1, 10, lines=True)
+        assert page["rows"] == [["A", "x\ny"], ["B", "z"]]
+        assert page["lines"] is None
+        feed.export_parquet(tmp_path / "export")
+    with opened(tmp_path / "export") as reopened:
+        assert reopened.tables["stops"] == ["stop_id", "_line"]
+        assert query_table(reopened, "stops", [], 1, 10)["rows"] == [["A", "x\ny"], ["B", "z"]]
+
+
+def test_a_line_filter_that_is_not_a_plain_number_selects_nothing(tmp_path: Path):
+    with opened(write(tmp_path / "feed", PLAIN_STOPS)) as feed:
+        assert query_table(feed, "stops", [{"column": "_line", "op": "eq", "value": "\u00b2"}], 1, 10)["total"] == 0

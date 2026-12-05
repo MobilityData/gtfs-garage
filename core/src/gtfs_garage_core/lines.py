@@ -75,31 +75,56 @@ def physical_lines(path: Path) -> int:
 
 
 def kept_record_lines(path: Path) -> list[int] | None:
-    """The end line of every record DuckDB keeps, in order.
+    """The end line of every record DuckDB keeps, in order. See `write_record_lines`."""
+    lines: list[int] = []
+    return lines if _each_record_line(path, lines.append) else None
 
-    Mirrors the reader the loader uses: RFC 4180 quoting with `"` as both quote
-    and escape, a header naming the columns, blank lines skipped, and a record
-    with a different number of fields from the header dropped - which is what
+
+def write_record_lines(path: Path, listing: Path) -> int | None:
+    """Write the end line of every record DuckDB keeps to `listing`, one per line.
+
+    Returns how many, or None when the file cannot be read this way at all.
+    Streams rather than collecting the lines, since this runs on the files that
+    are large enough to matter.
+    """
+    count = 0
+    with listing.open("w", encoding="ascii") as out:
+
+        def write(line: int) -> None:
+            nonlocal count
+            out.write(f"{line}\n")
+            count += 1
+
+        return count if _each_record_line(path, write) else None
+
+
+def _each_record_line(path: Path, emit) -> bool:
+    """Call `emit` with the end line of every record DuckDB keeps; False if unreadable.
+
+    Mirrors the reader the loader uses: RFC 4180 quoting with `"` as the quote,
+    a header naming the columns, blank lines skipped, and a record with a
+    different number of fields from the header dropped - which is what
     `IGNORE_ERRORS` does with one. `line_num` is the number of physical lines
     consumed so far, which after reading a record is the line it ends on.
-
-    Returns None when the file cannot be read this way at all.
     """
-    csv.field_size_limit(sys.maxsize)
-    lines: list[int] = []
+    previous = csv.field_size_limit()
     try:
+        # The largest the C reader accepts on every platform; sys.maxsize overflows on Windows.
+        csv.field_size_limit(min(sys.maxsize, 2**31 - 1))
         with path.open(encoding="utf-8-sig", errors="replace", newline="") as handle:
             reader = csv.reader(handle, delimiter=",", quotechar='"', doublequote=True, strict=False)
             header = next(reader, None)
             if header is None:
-                return []
+                return True
             width = len(header)
             for record in reader:
                 if not record or record == [""] and width != 1:
                     continue
                 if len(record) != width:
                     continue
-                lines.append(reader.line_num)
+                emit(reader.line_num)
     except (OSError, csv.Error):
-        return None
-    return lines
+        return False
+    finally:
+        csv.field_size_limit(previous)
+    return True

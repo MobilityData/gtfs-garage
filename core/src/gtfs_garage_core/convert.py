@@ -28,8 +28,8 @@ from gtfs_garage_core.lines import (
     EXACT,
     LINE_COLUMN,
     SLOW_PATH_ROW_LIMIT,
-    kept_record_lines,
     physical_lines,
+    write_record_lines,
 )
 
 # Describes an exported dataset, so a reader need not probe for its tables.
@@ -80,8 +80,7 @@ def register_table(con, table: str, source: Path) -> list[str] | None:
                 ALL_VARCHAR = TRUE,
                 IGNORE_ERRORS = TRUE,
                 NULLSTR = '',
-                QUOTE = '"',
-                ESCAPE = '"'
+                QUOTE = '"'
             )
             """)
     except Exception:
@@ -166,25 +165,33 @@ def number_lines(con, source: Path, parquet: Path) -> LineCheck:
     line and nothing is written. Otherwise the file is read again (see
     `lines.py`) and `parquet` is rewritten in place with a `_line` column, so a
     caller uploading tables one at a time must call this before uploading.
+
+    Never raises: the numbers are extra, so anything that stops them leaves the
+    Parquet as it was and the table approximate.
     """
-    rows = con.execute(f"SELECT COUNT(*) FROM read_parquet({sql_path(parquet)})").fetchone()[0]
-    if physical_lines(source) == rows + 1:
-        return LineCheck(EXACT, False)
-    if rows > SLOW_PATH_ROW_LIMIT:
-        return LineCheck(APPROXIMATE, False)
-
-    kept = kept_record_lines(source)
-    if kept is None or len(kept) != rows:
-        # The two readers disagree about which records exist, so neither
-        # numbering can be trusted to pair with the right row.
-        return LineCheck(APPROXIMATE, False)
-
-    numbered = parquet.with_suffix(".lines.parquet")
-    listing = parquet.with_suffix(".lines.txt")
+    unchecked = LineCheck(APPROXIMATE, False)
     try:
-        listing.write_text("".join(f"{line}\n" for line in kept), encoding="ascii")
+        stored = [row[0] for row in con.execute(f"DESCRIBE SELECT * FROM read_parquet({sql_path(parquet)})").fetchall()]
+        if LINE_COLUMN in stored:
+            return unchecked  # the feed has a column of that name, which stays its own
+        rows = con.execute(f"SELECT COUNT(*) FROM read_parquet({sql_path(parquet)})").fetchone()[0]
+        if physical_lines(source) == rows + 1:
+            return LineCheck(EXACT, False)
+        if rows > SLOW_PATH_ROW_LIMIT:
+            return unchecked
+    except Exception:
+        return unchecked
+
+    # Named so that no table's own file, and no glob for one, can match them.
+    numbered = parquet.with_name(parquet.name + ".lines-tmp")
+    listing = parquet.with_name(parquet.name + ".lines-tmp.txt")
+    try:
+        if write_record_lines(source, listing) != rows:
+            # The two readers disagree about which records exist, so neither
+            # numbering can be trusted to pair with the right row.
+            return unchecked
         # A positional join pairs the n-th kept row with the n-th line, which is
-        # exactly the correspondence `kept_record_lines` builds.
+        # exactly the correspondence `write_record_lines` builds.
         con.execute(f"""COPY (
                 SELECT r.*, l."{LINE_COLUMN}"
                 FROM read_parquet({sql_path(parquet)}) r
@@ -192,6 +199,8 @@ def number_lines(con, source: Path, parquet: Path) -> LineCheck:
                                          COLUMNS = {{'{LINE_COLUMN}': 'BIGINT'}}) l
             ) TO {sql_path(numbered)} (FORMAT PARQUET, COMPRESSION ZSTD)""")
         numbered.replace(parquet)
+    except Exception:
+        return unchecked
     finally:
         listing.unlink(missing_ok=True)
         numbered.unlink(missing_ok=True)

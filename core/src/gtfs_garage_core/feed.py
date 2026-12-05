@@ -26,6 +26,7 @@ from gtfs_garage_core.convert import (
     manifest_entry,
     number_lines,
     register_table,
+    sql_ident,
     sql_path,
     write_manifest,
 )
@@ -271,7 +272,9 @@ class GtfsFeed:
             self._csv_paths[table_name] = txt_file
             # Until a conversion checks it, a CSV view can only number its rows
             # by position, which a multi-line value or a dropped row puts off.
-            self.lines[table_name] = LineNumbers(BY_WINDOW, APPROXIMATE)
+            # A feed with its own `_line` column keeps it, and gets no numbers.
+            if LINE_COLUMN not in columns:
+                self.lines[table_name] = LineNumbers(BY_WINDOW, APPROXIMATE)
             self.stats.files.append(
                 FileStats(
                     name=txt_file.name,
@@ -301,23 +304,25 @@ class GtfsFeed:
             table_name = parquet_file.stem
             file_started = time.perf_counter()
             try:
-                stored = [
-                    row[0]
+                stored = {
+                    row[0]: row[1]
                     for row in self.con.execute(
                         f"DESCRIBE SELECT * FROM read_parquet({sql_path(parquet_file)})"
                     ).fetchall()
-                ]
-                self._create_parquet_view(table_name, parquet_file, LINE_COLUMN in stored)
+                }
+                # Ours is a number; a feed's own column of that name is text, and stays a column.
+                has_line_column = stored.get(LINE_COLUMN) == "BIGINT"
+                self._create_parquet_view(table_name, parquet_file, has_line_column)
             except Exception:
                 continue
-            columns = [row[0] for row in self.con.execute(f'DESCRIBE "{table_name}"').fetchall()]
+            columns = [row[0] for row in self.con.execute(f"DESCRIBE {sql_ident(table_name)}").fetchall()]
             self.tables[table_name] = columns
             # A dataset written before line numbers were checked records no
             # verdict, and its CSVs were read with sniffed quoting - so its
             # positions are offered, but not as exact.
-            if table_name != LOCATIONS_TABLE:  # a GeoJSON document, not lines
+            if table_name != LOCATIONS_TABLE and LINE_COLUMN not in columns:  # not lines, or not ours to add
                 self.lines[table_name] = LineNumbers(
-                    BY_COLUMN if LINE_COLUMN in stored else BY_POSITION,
+                    BY_COLUMN if has_line_column else BY_POSITION,
                     original.get(table_name, {}).get("lines") or APPROXIMATE,
                     parquet_file,
                 )
@@ -463,7 +468,7 @@ class GtfsFeed:
             try:
                 convert_table(self.con, table, destination)
                 numbered = self._number_lines(table, destination)
-                self.con.execute(f'DROP VIEW "{table}"')
+                self.con.execute(f"DROP VIEW {sql_ident(table)}")
                 self._create_parquet_view(table, destination, bool(numbered and numbered.storage == BY_COLUMN))
                 if numbered:
                     self.lines[table] = numbered
@@ -520,7 +525,7 @@ class GtfsFeed:
         every existing query, page and export exactly as it was.
         """
         exclude = f' EXCLUDE ("{LINE_COLUMN}")' if has_line_column else ""
-        self.con.execute(f'CREATE VIEW "{table}" AS SELECT *{exclude} FROM read_parquet({sql_path(parquet)})')
+        self.con.execute(f"CREATE VIEW {sql_ident(table)} AS SELECT *{exclude} FROM read_parquet({sql_path(parquet)})")
 
     def _number_lines(self, table: str, parquet: Path) -> LineNumbers | None:
         """Check the converted rows against the file's lines, and fix them if needed.
@@ -559,7 +564,7 @@ class GtfsFeed:
                 f'(SELECT * EXCLUDE (file_row_number), file_row_number + 2 AS "{LINE_COLUMN}" '
                 f"FROM read_parquet({sql_path(numbered.parquet)}, file_row_number = true))"
             )
-        return f'(SELECT *, row_number() OVER () + 1 AS "{LINE_COLUMN}" FROM "{table}")'
+        return f'(SELECT *, row_number() OVER () + 1 AS "{LINE_COLUMN}" FROM {sql_ident(table)})'
 
     def _drop_extracted_csvs(self) -> None:
         """Release the extracted CSVs, which nothing reads once converted.
@@ -580,7 +585,7 @@ class GtfsFeed:
         return self.con.cursor()
 
     def row_count(self, table: str) -> int:
-        return self.cursor().execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+        return self.cursor().execute(f"SELECT COUNT(*) FROM {sql_ident(table)}").fetchone()[0]
 
     def close(self) -> None:
         try:

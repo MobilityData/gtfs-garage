@@ -138,6 +138,39 @@ def test_a_large_file_that_does_not_line_up_is_approximate(con, tmp_path: Path, 
     assert "_line" not in _types(con, f"read_parquet('{target}')")
 
 
+@pytest.mark.parametrize("position", [1, 4000])
+def test_a_backslash_escaped_quote_loses_no_rows_or_columns(con, tmp_path: Path, position: int):
+    rows = [f"S{i},Stop {i},d" for i in range(5000)]
+    rows[position] = 'SX,"Stop \\"quoted\\" name",desc'
+    source = tmp_path / "stops.txt"
+    source.write_text("stop_id,stop_name,stop_desc\n" + "\n".join(rows) + "\n", encoding="utf-8")
+
+    assert register_table(con, "stops", source) == ["stop_id", "stop_name", "stop_desc"]
+    target = tmp_path / "stops.parquet"
+    convert_table(con, "stops", target)
+    assert con.execute(f"SELECT count(*) FROM read_parquet('{target}')").fetchone()[0] == 5000
+
+
+def test_a_feed_with_its_own_line_column_keeps_it_and_gets_no_numbers(con, tmp_path: Path):
+    source, target = _convert(con, tmp_path, 'stop_id,_line\nA,"x\ny"\nB,z\n')
+
+    assert number_lines(con, source, target) == ("approximate", False)
+    assert _types(con, f"read_parquet('{target}')") == {"stop_id": "VARCHAR", "_line": "VARCHAR"}
+
+
+def test_a_numbering_that_fails_leaves_the_parquet_as_it_was(con, tmp_path: Path, monkeypatch):
+    source, target = _convert(con, tmp_path, 'stop_id,stop_desc\nA,"x\ny"\nC,plain\n')
+    before = target.read_bytes()
+
+    def broken(*_):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("gtfs_garage_core.convert.write_record_lines", broken)
+    assert number_lines(con, source, target) == ("approximate", False)
+    assert target.read_bytes() == before
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["stops.parquet", "stops.txt"]
+
+
 def test_a_manifest_entry_records_its_lines_only_when_known():
     entry = manifest_entry("stops", rows=2, columns=4, bytes=10, compressed_bytes=None, parquet_bytes=7, lines="exact")
     assert entry["lines"] == "exact"
