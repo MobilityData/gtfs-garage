@@ -20,8 +20,17 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 from gtfs_garage_core import __version__
+from gtfs_garage_core.lines import (
+    APPROXIMATE,
+    EXACT,
+    LINE_COLUMN,
+    SLOW_PATH_ROW_LIMIT,
+    physical_lines,
+    write_record_lines,
+)
 
 # Describes an exported dataset, so a reader need not probe for its tables.
 MANIFEST = "manifest.json"
@@ -36,8 +45,9 @@ MANIFEST_VERSION = 2
 # the files change in a way that makes earlier ones wrong for a current reader,
 # such as a column's type. A caller that keeps converted datasets around keys
 # them on this, so a bump invalidates them all instead of serving files the
-# reader no longer matches.
-CONVERTER_VERSION = 1
+# reader no longer matches. Version 2 reads quotes strictly and records line
+# numbers (see `number_lines`).
+CONVERTER_VERSION = 2
 
 # The one GTFS file that is not a CSV, and the table it becomes.
 LOCATIONS_GEOJSON = "locations.geojson"
@@ -46,6 +56,11 @@ LOCATIONS_TABLE = "locations"
 
 def sql_path(path: Path) -> str:
     return "'" + str(path).replace("'", "''") + "'"
+
+
+def sql_ident(name: str) -> str:
+    """Quote an identifier. Table names come from a feed's file names, which its producer chooses."""
+    return '"' + name.replace('"', '""') + '"'
 
 
 def register_table(con, table: str, source: Path) -> list[str] | None:
@@ -59,17 +74,18 @@ def register_table(con, table: str, source: Path) -> list[str] | None:
         return _register_locations(con, table, source)
     try:
         con.execute(f"""
-            CREATE VIEW "{table}" AS
+            CREATE VIEW {sql_ident(table)} AS
             SELECT * FROM read_csv(
                 {sql_path(source)},
                 ALL_VARCHAR = TRUE,
                 IGNORE_ERRORS = TRUE,
-                NULLSTR = ''
+                NULLSTR = '',
+                QUOTE = '"'
             )
             """)
     except Exception:
         return None
-    return [row[0] for row in con.execute(f'DESCRIBE "{table}"').fetchall()]
+    return [row[0] for row in con.execute(f"DESCRIBE {sql_ident(table)}").fetchall()]
 
 
 def _register_locations(con, table: str, source: Path) -> list[str] | None:
@@ -90,7 +106,7 @@ def _register_locations(con, table: str, source: Path) -> list[str] | None:
         # its shape, so a feed mixing Polygon and MultiPolygon cannot change
         # the columns this produces.
         con.execute(f"""
-            CREATE VIEW "{table}" AS
+            CREATE VIEW {sql_ident(table)} AS
             SELECT
                 CAST(json_extract_string(feature, '$.id') AS VARCHAR) AS id,
                 CAST(json_extract_string(feature, '$.properties.stop_name') AS VARCHAR)
@@ -108,16 +124,16 @@ def _register_locations(con, table: str, source: Path) -> list[str] | None:
                 )
             )
             """)
-        columns = [row[0] for row in con.execute(f'DESCRIBE "{table}"').fetchall()]
+        columns = [row[0] for row in con.execute(f"DESCRIBE {sql_ident(table)}").fetchall()]
         # A view is lazy, so creating one over malformed JSON succeeds and the
         # parse error surfaces later - during the Parquet conversion, or under a
         # reader's query. Reading a row here forces the parse while it can
         # still be handled.
-        con.execute(f'SELECT * FROM "{table}" LIMIT 1').fetchall()
+        con.execute(f"SELECT * FROM {sql_ident(table)} LIMIT 1").fetchall()
     except Exception:
         # Malformed JSON, or a document that is not a FeatureCollection. The
         # rest of the feed still opens; the zones are simply not there.
-        con.execute(f'DROP VIEW IF EXISTS "{table}"')
+        con.execute(f"DROP VIEW IF EXISTS {sql_ident(table)}")
         return None
     return columns
 
@@ -129,7 +145,66 @@ def convert_table(con, table: str, destination: Path) -> None:
     text. Raises whatever DuckDB raises when the table will not convert, so the
     caller decides what a failure costs.
     """
-    con.execute(f"""COPY (SELECT * FROM "{table}") TO {sql_path(destination)} (FORMAT PARQUET, COMPRESSION ZSTD)""")
+    con.execute(
+        f"COPY (SELECT * FROM {sql_ident(table)}) TO {sql_path(destination)} (FORMAT PARQUET, COMPRESSION ZSTD)"
+    )
+
+
+class LineCheck(NamedTuple):
+    """What `number_lines` found: the manifest's `lines` value, and whether `_line` was stored."""
+
+    quality: str
+    stored: bool
+
+
+def number_lines(con, source: Path, parquet: Path) -> LineCheck:
+    """Check a converted table's rows against the lines of the CSV it came from.
+
+    `parquet` is what `convert_table` wrote from `source`, which must still
+    exist. When every record is one line, a row's position already gives its
+    line and nothing is written. Otherwise the file is read again (see
+    `lines.py`) and `parquet` is rewritten in place with a `_line` column, so a
+    caller uploading tables one at a time must call this before uploading.
+
+    Never raises: the numbers are extra, so anything that stops them leaves the
+    Parquet as it was and the table approximate.
+    """
+    unchecked = LineCheck(APPROXIMATE, False)
+    try:
+        stored = [row[0] for row in con.execute(f"DESCRIBE SELECT * FROM read_parquet({sql_path(parquet)})").fetchall()]
+        if LINE_COLUMN in stored:
+            return unchecked  # the feed has a column of that name, which stays its own
+        rows = con.execute(f"SELECT COUNT(*) FROM read_parquet({sql_path(parquet)})").fetchone()[0]
+        if physical_lines(source) == rows + 1:
+            return LineCheck(EXACT, False)
+        if rows > SLOW_PATH_ROW_LIMIT:
+            return unchecked
+    except Exception:
+        return unchecked
+
+    # Named so that no table's own file, and no glob for one, can match them.
+    numbered = parquet.with_name(parquet.name + ".lines-tmp")
+    listing = parquet.with_name(parquet.name + ".lines-tmp.txt")
+    try:
+        if write_record_lines(source, listing) != rows:
+            # The two readers disagree about which records exist, so neither
+            # numbering can be trusted to pair with the right row.
+            return unchecked
+        # A positional join pairs the n-th kept row with the n-th line, which is
+        # exactly the correspondence `write_record_lines` builds.
+        con.execute(f"""COPY (
+                SELECT r.*, l."{LINE_COLUMN}"
+                FROM read_parquet({sql_path(parquet)}) r
+                POSITIONAL JOIN read_csv({sql_path(listing)}, HEADER = FALSE,
+                                         COLUMNS = {{'{LINE_COLUMN}': 'BIGINT'}}) l
+            ) TO {sql_path(numbered)} (FORMAT PARQUET, COMPRESSION ZSTD)""")
+        numbered.replace(parquet)
+    except Exception:
+        return unchecked
+    finally:
+        listing.unlink(missing_ok=True)
+        numbered.unlink(missing_ok=True)
+    return LineCheck(EXACT, True)
 
 
 def manifest_entry(
@@ -140,15 +215,18 @@ def manifest_entry(
     bytes: int | None,
     compressed_bytes: int | None,
     parquet_bytes: int | None,
+    lines: str | None = None,
 ) -> dict:
     """One table's record in the manifest.
 
     `bytes` and `compressed_bytes` are what the file weighed before conversion
     and inside the archive it arrived in. Neither can be recovered later: the
     CSVs are deleted once converted, and a zip member's compressed size only
-    exists in the archive's directory.
+    exists in the archive's directory. `lines` is whether the table's line
+    numbers were checked against its file, `exact` or `approximate` (see
+    `lines.py`); left out for a table read from no lines.
     """
-    return {
+    entry = {
         "name": table,
         "file": f"{table}.parquet",
         "rows": rows,
@@ -157,6 +235,9 @@ def manifest_entry(
         "compressed_bytes": compressed_bytes,
         "parquet_bytes": parquet_bytes,
     }
+    if lines is not None:
+        entry["lines"] = lines
+    return entry
 
 
 def write_manifest(destination: Path, tables: list[dict], *, source_kind: str, source_bytes: int) -> Path:

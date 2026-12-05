@@ -74,6 +74,14 @@ type Connection = {
 
 const OPERATORS = new Set(["eq", "ne", "contains", "in", "is_empty", "is_not_empty"]);
 
+/** The line each row was read from, stored by a conversion that needed it. See `core/src/gtfs_garage_core/lines.py`. */
+export const LINE_COLUMN = "_line";
+
+/** A table's columns as stored, less `_line`, which is not a GTFS field. */
+export function gtfsColumns(stored: string[]): string[] {
+  return stored.filter((column) => column !== LINE_COLUMN);
+}
+
 /**
  * A WHERE clause with its values inlined.
  *
@@ -313,7 +321,7 @@ export class ParquetSource implements ViewerSource {
           const counted = await connection.query(`SELECT count(*) AS n FROM ${this.file(table)}`);
           return {
             table,
-            columns: described.map((row) => String(row.column_name)),
+            columns: gtfsColumns(described.map((row) => String(row.column_name))),
             rowCount: Number(counted.toArray()[0].n),
           };
         } catch (error) {
