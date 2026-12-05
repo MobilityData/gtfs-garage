@@ -258,6 +258,9 @@ class GtfsFeed:
             return
         for txt_file in sorted(self.data_dir.glob("*.txt")):
             table_name = txt_file.stem
+            if '"' in table_name:
+                # No GTFS file has one, and every query names its table in quotes.
+                continue
             file_started = time.perf_counter()
             columns = register_table(self.con, table_name, txt_file)
             if columns is None:

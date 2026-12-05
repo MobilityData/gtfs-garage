@@ -318,3 +318,14 @@ class TestParquetExport:
         empty.mkdir()
         with pytest.raises(GtfsLoadError):
             GtfsFeed(str(empty))
+
+
+def test_a_file_whose_name_would_escape_its_quotes_is_not_a_table(tmp_path: Path):
+    (tmp_path / "agency.txt").write_text("agency_id\nA\n", encoding="utf-8")
+    (tmp_path / 'x" AS SELECT 1; DROP VIEW agency; --.txt').write_text("a\n1\n", encoding="utf-8")
+    loaded = GtfsFeed(str(tmp_path), optimise=False)
+    try:
+        assert set(loaded.tables) == {"agency"}
+        assert loaded.row_count("agency") == 1
+    finally:
+        loaded.close()

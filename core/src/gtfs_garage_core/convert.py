@@ -58,6 +58,11 @@ def sql_path(path: Path) -> str:
     return "'" + str(path).replace("'", "''") + "'"
 
 
+def sql_ident(name: str) -> str:
+    """Quote an identifier. Table names come from a feed's file names, which its producer chooses."""
+    return '"' + name.replace('"', '""') + '"'
+
+
 def register_table(con, table: str, source: Path) -> list[str] | None:
     """Declare a view named `table` over one GTFS file, and return its columns.
 
@@ -69,7 +74,7 @@ def register_table(con, table: str, source: Path) -> list[str] | None:
         return _register_locations(con, table, source)
     try:
         con.execute(f"""
-            CREATE VIEW "{table}" AS
+            CREATE VIEW {sql_ident(table)} AS
             SELECT * FROM read_csv(
                 {sql_path(source)},
                 ALL_VARCHAR = TRUE,
@@ -81,7 +86,7 @@ def register_table(con, table: str, source: Path) -> list[str] | None:
             """)
     except Exception:
         return None
-    return [row[0] for row in con.execute(f'DESCRIBE "{table}"').fetchall()]
+    return [row[0] for row in con.execute(f"DESCRIBE {sql_ident(table)}").fetchall()]
 
 
 def _register_locations(con, table: str, source: Path) -> list[str] | None:
@@ -102,7 +107,7 @@ def _register_locations(con, table: str, source: Path) -> list[str] | None:
         # its shape, so a feed mixing Polygon and MultiPolygon cannot change
         # the columns this produces.
         con.execute(f"""
-            CREATE VIEW "{table}" AS
+            CREATE VIEW {sql_ident(table)} AS
             SELECT
                 CAST(json_extract_string(feature, '$.id') AS VARCHAR) AS id,
                 CAST(json_extract_string(feature, '$.properties.stop_name') AS VARCHAR)
@@ -120,16 +125,16 @@ def _register_locations(con, table: str, source: Path) -> list[str] | None:
                 )
             )
             """)
-        columns = [row[0] for row in con.execute(f'DESCRIBE "{table}"').fetchall()]
+        columns = [row[0] for row in con.execute(f"DESCRIBE {sql_ident(table)}").fetchall()]
         # A view is lazy, so creating one over malformed JSON succeeds and the
         # parse error surfaces later - during the Parquet conversion, or under a
         # reader's query. Reading a row here forces the parse while it can
         # still be handled.
-        con.execute(f'SELECT * FROM "{table}" LIMIT 1').fetchall()
+        con.execute(f"SELECT * FROM {sql_ident(table)} LIMIT 1").fetchall()
     except Exception:
         # Malformed JSON, or a document that is not a FeatureCollection. The
         # rest of the feed still opens; the zones are simply not there.
-        con.execute(f'DROP VIEW IF EXISTS "{table}"')
+        con.execute(f"DROP VIEW IF EXISTS {sql_ident(table)}")
         return None
     return columns
 
@@ -141,7 +146,9 @@ def convert_table(con, table: str, destination: Path) -> None:
     text. Raises whatever DuckDB raises when the table will not convert, so the
     caller decides what a failure costs.
     """
-    con.execute(f"""COPY (SELECT * FROM "{table}") TO {sql_path(destination)} (FORMAT PARQUET, COMPRESSION ZSTD)""")
+    con.execute(
+        f"COPY (SELECT * FROM {sql_ident(table)}) TO {sql_path(destination)} (FORMAT PARQUET, COMPRESSION ZSTD)"
+    )
 
 
 class LineCheck(NamedTuple):

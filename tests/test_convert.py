@@ -81,6 +81,23 @@ def test_an_unreadable_zones_file_registers_nothing(con, tmp_path: Path, content
     assert con.execute("SELECT count(*) FROM duckdb_views() WHERE view_name = 't'").fetchone()[0] == 0
 
 
+def test_a_table_name_cannot_escape_its_identifier(con, tmp_path: Path):
+    """Table names come from file names in an archive, which its producer controls."""
+    hostile = 'stops" AS SELECT 1; DROP VIEW agency; --'
+    agency = tmp_path / "agency.txt"
+    agency.write_text("agency_id\nA\n", encoding="utf-8")
+    register_table(con, "agency", agency)
+    source = tmp_path / "stops.txt"
+    source.write_text(STOPS, encoding="utf-8")
+
+    assert register_table(con, hostile, source) == ["stop_id", "stop_name", "stop_lat", "stop_desc"]
+    target = tmp_path / "hostile.parquet"
+    convert_table(con, hostile, target)
+
+    assert con.execute(f"SELECT count(*) FROM read_parquet('{target}')").fetchone()[0] == 2
+    assert con.execute("SELECT count(*) FROM agency").fetchone()[0] == 1
+
+
 def test_a_table_that_will_not_convert_raises(con, tmp_path: Path):
     with pytest.raises(duckdb.Error):
         convert_table(con, "missing", tmp_path / "missing.parquet")
