@@ -24,9 +24,18 @@ from gtfs_garage_core.convert import (
     MANIFEST,
     convert_table,
     manifest_entry,
+    number_lines,
     register_table,
     sql_path,
     write_manifest,
+)
+from gtfs_garage_core.lines import (
+    APPROXIMATE,
+    BY_COLUMN,
+    BY_POSITION,
+    BY_WINDOW,
+    EXACT,
+    LINE_COLUMN,
 )
 from gtfs_garage_core.workspace import FeedSlot
 
@@ -44,6 +53,20 @@ class GtfsLoadError(Exception):
 
 def _elapsed_ms(since: float) -> float:
     return (time.perf_counter() - since) * 1000
+
+
+@dataclass
+class LineNumbers:
+    """How one table's rows map back to the lines of the file they came from.
+
+    See `lines.py`. `storage` says how the number is produced and
+    `quality` whether it was checked against the file.
+    """
+
+    storage: str
+    quality: str
+    # The Parquet behind the table, for the two storages that read it directly.
+    parquet: Path | None = None
 
 
 @dataclass
@@ -151,6 +174,11 @@ class GtfsFeed:
         config = {"temp_directory": str(temp_directory)} if temp_directory else {}
         self.con = duckdb.connect(database=":memory:", config=config)
         self.tables: dict[str, list[str]] = {}
+        # Per table, how to recover the line each row was read from. A table
+        # without an entry has none to give - locations.geojson is not lines.
+        self.lines: dict[str, LineNumbers] = {}
+        # The CSV each table was read from, while it still exists.
+        self._csv_paths: dict[str, Path] = {}
         self._load_tables()
         if not self.tables:
             self.close()
@@ -237,6 +265,10 @@ class GtfsFeed:
                 # feed load over one optional file.
                 continue
             self.tables[table_name] = columns
+            self._csv_paths[table_name] = txt_file
+            # Until a conversion checks it, a CSV view can only number its rows
+            # by position, which a multi-line value or a dropped row puts off.
+            self.lines[table_name] = LineNumbers(BY_WINDOW, APPROXIMATE)
             self.stats.files.append(
                 FileStats(
                     name=txt_file.name,
@@ -264,14 +296,28 @@ class GtfsFeed:
         original = self._manifest_sizes()
         for parquet_file in sorted(self.data_dir.glob("*.parquet")):
             table_name = parquet_file.stem
-            escaped_path = str(parquet_file).replace("'", "''")
             file_started = time.perf_counter()
             try:
-                self.con.execute(f"""CREATE VIEW "{table_name}" AS SELECT * FROM read_parquet('{escaped_path}')""")
+                stored = [
+                    row[0]
+                    for row in self.con.execute(
+                        f"DESCRIBE SELECT * FROM read_parquet({sql_path(parquet_file)})"
+                    ).fetchall()
+                ]
+                self._create_parquet_view(table_name, parquet_file, LINE_COLUMN in stored)
             except Exception:
                 continue
             columns = [row[0] for row in self.con.execute(f'DESCRIBE "{table_name}"').fetchall()]
             self.tables[table_name] = columns
+            # A dataset written before line numbers were checked records no
+            # verdict, and its CSVs were read with sniffed quoting - so its
+            # positions are offered, but not as exact.
+            if table_name != LOCATIONS_TABLE:  # a GeoJSON document, not lines
+                self.lines[table_name] = LineNumbers(
+                    BY_COLUMN if LINE_COLUMN in stored else BY_POSITION,
+                    original.get(table_name, {}).get("lines") or APPROXIMATE,
+                    parquet_file,
+                )
             size = parquet_file.stat().st_size
             was = original.get(table_name, {})
             self.stats.files.append(
@@ -301,6 +347,7 @@ class GtfsFeed:
             str(entry.get("name")): {
                 "bytes": entry.get("bytes"),
                 "compressed_bytes": entry.get("compressed_bytes"),
+                "lines": entry.get("lines") if entry.get("lines") in (EXACT, APPROXIMATE) else None,
             }
             for entry in tables
             if isinstance(entry, dict) and entry.get("name")
@@ -321,7 +368,17 @@ class GtfsFeed:
 
         for table in sorted(self.tables):
             target = destination / f"{table}.parquet"
-            convert_table(self.con, table, target)
+            numbered = self.lines.get(table)
+            # A stored line column is the only record of lines a position
+            # cannot give, so it travels with the export. Positions survive the
+            # copy as they are, because COPY keeps the order it reads in.
+            if numbered and numbered.storage == BY_COLUMN and numbered.parquet:
+                self.con.execute(
+                    f"COPY (SELECT * FROM read_parquet({sql_path(numbered.parquet)})) "
+                    f"TO {sql_path(target)} (FORMAT PARQUET, COMPRESSION ZSTD)"
+                )
+            else:
+                convert_table(self.con, table, target)
             written.append(target)
 
             source = stats_by_table.get(table)
@@ -333,6 +390,7 @@ class GtfsFeed:
                     bytes=source.bytes if source else None,
                     compressed_bytes=source.compressed_bytes if source else None,
                     parquet_bytes=target.stat().st_size,
+                    lines=self._line_quality(table),
                 )
             )
 
@@ -401,8 +459,11 @@ class GtfsFeed:
             table_started = time.perf_counter()
             try:
                 convert_table(self.con, table, destination)
+                numbered = self._number_lines(table, destination)
                 self.con.execute(f'DROP VIEW "{table}"')
-                self.con.execute(f"""CREATE VIEW "{table}" AS SELECT * FROM read_parquet({sql_path(destination)})""")
+                self._create_parquet_view(table, destination, bool(numbered and numbered.storage == BY_COLUMN))
+                if numbered:
+                    self.lines[table] = numbered
             except Exception:
                 # A table that will not convert keeps its CSV view, so the feed
                 # still opens. That is also why the CSVs are only deleted below
@@ -437,6 +498,7 @@ class GtfsFeed:
                     bytes=stats.bytes,
                     compressed_bytes=stats.compressed_bytes,
                     parquet_bytes=stats.parquet_bytes,
+                    lines=self._line_quality(stats.table),
                 )
                 for stats in self.stats.files
                 if stats.parquet_bytes is not None
@@ -446,6 +508,55 @@ class GtfsFeed:
             # A dataset without its manifest still opens; only the report is
             # poorer. Failing the load over it would be the worse trade.
             pass
+
+    def _create_parquet_view(self, table: str, parquet: Path, has_line_column: bool) -> None:
+        """Point a table's view at its Parquet, leaving the line column out.
+
+        The line is not a GTFS field, so it is never one of the table's
+        columns: it is reached only through `line_source`, which is what keeps
+        every existing query, page and export exactly as it was.
+        """
+        exclude = f' EXCLUDE ("{LINE_COLUMN}")' if has_line_column else ""
+        self.con.execute(f'CREATE VIEW "{table}" AS SELECT *{exclude} FROM read_parquet({sql_path(parquet)})')
+
+    def _number_lines(self, table: str, parquet: Path) -> LineNumbers | None:
+        """Check the converted rows against the file's lines, and fix them if needed.
+
+        See `lines.py`. The common case costs one pass over the bytes
+        counting newlines; only a file whose lines and rows disagree is read
+        again, and then its line numbers are stored beside the rows.
+        """
+        if table not in self.lines:
+            return None  # not read from lines, as locations.geojson is not
+        source = self._csv_paths.get(table)
+        if source is None or not source.exists():
+            return LineNumbers(BY_POSITION, APPROXIMATE, parquet)
+        checked = number_lines(self.cursor(), source, parquet)
+        return LineNumbers(BY_COLUMN if checked.stored else BY_POSITION, checked.quality, parquet)
+
+    def _line_quality(self, table: str) -> str | None:
+        """The manifest's record of a table's line numbers, if it has any."""
+        numbered = self.lines.get(table)
+        return numbered.quality if numbered else None
+
+    def line_source(self, table: str) -> str | None:
+        """A relation with the table's columns plus `_line`, or None.
+
+        Separate from the view so that the line costs nothing unless a query
+        asks for it - which matters for the window over a CSV view, a scan of
+        the whole file each time.
+        """
+        numbered = self.lines.get(table)
+        if numbered is None:
+            return None
+        if numbered.storage == BY_COLUMN and numbered.parquet:
+            return f"(SELECT * FROM read_parquet({sql_path(numbered.parquet)}))"
+        if numbered.storage == BY_POSITION and numbered.parquet:
+            return (
+                f'(SELECT * EXCLUDE (file_row_number), file_row_number + 2 AS "{LINE_COLUMN}" '
+                f"FROM read_parquet({sql_path(numbered.parquet)}, file_row_number = true))"
+            )
+        return f'(SELECT *, row_number() OVER () + 1 AS "{LINE_COLUMN}" FROM "{table}")'
 
     def _drop_extracted_csvs(self) -> None:
         """Release the extracted CSVs, which nothing reads once converted.

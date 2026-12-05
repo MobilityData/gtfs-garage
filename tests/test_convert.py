@@ -21,6 +21,7 @@ from gtfs_garage_core.convert import (
     MANIFEST_VERSION,
     convert_table,
     manifest_entry,
+    number_lines,
     register_table,
     write_manifest,
 )
@@ -83,6 +84,46 @@ def test_an_unreadable_zones_file_registers_nothing(con, tmp_path: Path, content
 def test_a_table_that_will_not_convert_raises(con, tmp_path: Path):
     with pytest.raises(duckdb.Error):
         convert_table(con, "missing", tmp_path / "missing.parquet")
+
+
+def _convert(con, tmp_path: Path, content: str) -> tuple[Path, Path]:
+    source = tmp_path / "stops.txt"
+    source.write_text(content, encoding="utf-8")
+    register_table(con, "stops", source)
+    target = tmp_path / "stops.parquet"
+    convert_table(con, "stops", target)
+    return source, target
+
+
+def test_a_file_of_one_line_records_is_exact_by_position(con, tmp_path: Path):
+    source, target = _convert(con, tmp_path, STOPS)
+
+    assert number_lines(con, source, target) == ("exact", False)
+    assert "_line" not in _types(con, f"read_parquet('{target}')")
+
+
+def test_a_record_spanning_lines_stores_the_line_it_ends_on(con, tmp_path: Path):
+    # 1 header | 2-3 one record | 4 dropped, too few fields | 5
+    source, target = _convert(con, tmp_path, 'stop_id,stop_desc\nA,"x\ny"\nB\nC,plain\n')
+
+    assert number_lines(con, source, target) == ("exact", True)
+    stored = f"read_parquet('{target}')"
+    assert con.execute(f"SELECT stop_id, _line FROM {stored} ORDER BY _line").fetchall() == [("A", 3), ("C", 5)]
+    assert _types(con, stored)["_line"] == "BIGINT"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["stops.parquet", "stops.txt"]
+
+
+def test_a_large_file_that_does_not_line_up_is_approximate(con, tmp_path: Path, monkeypatch):
+    monkeypatch.setattr("gtfs_garage_core.convert.SLOW_PATH_ROW_LIMIT", 1)
+    source, target = _convert(con, tmp_path, 'stop_id,stop_desc\nA,"x\ny"\nB,z\n')
+
+    assert number_lines(con, source, target) == ("approximate", False)
+    assert "_line" not in _types(con, f"read_parquet('{target}')")
+
+
+def test_a_manifest_entry_records_its_lines_only_when_known():
+    entry = manifest_entry("stops", rows=2, columns=4, bytes=10, compressed_bytes=None, parquet_bytes=7, lines="exact")
+    assert entry["lines"] == "exact"
 
 
 def test_a_manifest_entry_names_its_file():
