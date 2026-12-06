@@ -25,12 +25,15 @@ feed.close()
 from pathlib import Path
 
 import duckdb
-from gtfs_garage_core.convert import convert_table, manifest_entry, register_table, write_manifest
+from gtfs_garage_core.convert import convert_table, manifest_entry, number_lines, register_table, write_manifest
 
 con = duckdb.connect()
 columns = register_table(con, "stops", Path("stops.txt"))
 convert_table(con, "stops", Path("out/stops.parquet"))
+checked = number_lines(con, Path("stops.txt"), Path("out/stops.parquet"))  # before stops.txt goes
 ```
+
+`number_lines` records the line of the file each row came from, as gtfs-validator counts it: `checked.quality` is the manifest entry's `lines` value. When records and lines disagree it adds a `_line` column to the Parquet, which a reader leaves out of the table's columns.
 
 The output is the dataset GTFS Garage's viewer reads, in the browser or on a server. Every column is text, and empty fields are NULL. The manifest records each table's rows and sizes.
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildWhere } from "./parquet";
+import { buildWhere, gtfsColumns } from "./parquet";
 import type { Filter, FilterOperator } from "./types";
 
 /**
@@ -67,5 +67,11 @@ describe("buildWhere", () => {
     expect(buildWhere(columns, filter("eq", "'; DROP TABLE stops; --"))).toBe(
       `WHERE "stop_id" = '''; DROP TABLE stops; --'`,
     );
+  });
+});
+
+describe("gtfsColumns", () => {
+  it("leaves out the stored line, which is not a GTFS field", () => {
+    expect(gtfsColumns(["stop_id", "_line", "stop_name"])).toEqual(["stop_id", "stop_name"]);
   });
 });
