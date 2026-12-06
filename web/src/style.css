@@ -40,11 +40,12 @@
 .gtfs-viewer, .gtfs-viewer * { box-sizing: border-box; }
 
 /*
- * The dark preset, chosen with `data-theme="dark"`, or with "auto" when the
+ * The dark preset, chosen with `data-gtfs-theme="dark"`, or with "auto" when the
  * reader's system asks for it. A host's own token overrides still win: they
- * are set inline on the root.
+ * are set inline on the root. The auto block below repeats these values and
+ * must stay identical to them.
  */
-.gtfs-viewer[data-theme="dark"] {
+.gtfs-viewer[data-gtfs-theme="dark"] {
   --bg: #121417;
   --panel: #1b1e23;
   --border: #30353d;
@@ -66,7 +67,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  .gtfs-viewer[data-theme="auto"] {
+  .gtfs-viewer[data-gtfs-theme="auto"] {
     --bg: #121417;
     --panel: #1b1e23;
     --border: #30353d;
@@ -447,7 +448,7 @@
 }
 
 .gtfs-viewer [data-el="load-error"] {
-  color: [data-el="b91c1c"];
+  color: var(--error);
   font-size: 12.5px;
   margin-top: 8px;
 }
@@ -937,9 +938,17 @@
 /* A ramp rather than one colour at four opacities: the pale end has to stay
    distinguishable from "nothing runs", which is the whole point of the grid. */
 .gtfs-viewer .day-0 { background: var(--chip-bg); }
-.gtfs-viewer .day-1 { background: color-mix(in srgb, var(--accent) 22%, var(--panel)); color: var(--text); }
-.gtfs-viewer .day-2 { background: color-mix(in srgb, var(--accent) 45%, var(--panel)); color: var(--text); }
-.gtfs-viewer .day-3 { background: color-mix(in srgb, var(--accent) 75%, var(--panel)); color: var(--accent-contrast); }
+.gtfs-viewer .day-1 { background: #cfe0fb; color: #1e3a8a; }
+.gtfs-viewer .day-2 { background: #9dc1f7; color: #1e3a8a; }
+.gtfs-viewer .day-3 { background: #5d93ee; color: #fff; }
+
+/* The ramp follows the theme's accent where the browser can mix colours; the
+   fixed blue ramp above is for browsers that cannot. */
+@supports (color: color-mix(in srgb, red, blue)) {
+  .gtfs-viewer .day-1 { background: color-mix(in srgb, var(--accent) 22%, var(--panel)); color: var(--text); }
+  .gtfs-viewer .day-2 { background: color-mix(in srgb, var(--accent) 45%, var(--panel)); color: var(--text); }
+  .gtfs-viewer .day-3 { background: color-mix(in srgb, var(--accent) 75%, var(--panel)); color: var(--accent-contrast); }
+}
 .gtfs-viewer .day-4 { background: var(--accent); color: var(--accent-contrast); }
 .gtfs-viewer .day-blank { background: none; }
 
@@ -1438,14 +1447,21 @@
   height: 18px;
   border-radius: 50%;
   border: 2px solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 50%, transparent);
+  background: rgba(37, 99, 235, 0.18);
+  --stop-mark-ring: rgba(37, 99, 235, 0.5);
   animation: gtfs-stop-mark 1.4s ease-out 3;
 }
 
+@supports (color: color-mix(in srgb, red, blue)) {
+  .gtfs-viewer .stop-mark {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    --stop-mark-ring: color-mix(in srgb, var(--accent) 50%, transparent);
+  }
+}
+
 @keyframes gtfs-stop-mark {
-  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 50%, transparent); }
-  to { box-shadow: 0 0 0 16px color-mix(in srgb, var(--accent) 0%, transparent); }
+  from { box-shadow: 0 0 0 0 var(--stop-mark-ring); }
+  to { box-shadow: 0 0 0 16px transparent; }
 }
 
 /* A reader who asked not to be moved by animation is told once, statically. */
@@ -1507,7 +1523,7 @@
   border-color: var(--accent);
 }
 
-.gtfs-viewer .facet-chip.active .chip-count { color: color-mix(in srgb, var(--accent-contrast) 80%, transparent); }
+.gtfs-viewer .facet-chip.active .chip-count { color: var(--accent-contrast); opacity: 0.8; }
 
 .gtfs-viewer .facet-chip.facet-empty { opacity: 0.45; }
 
@@ -1530,30 +1546,33 @@
  * as bright boxes over the map. Their icons are dark images, so the dark
  * presets invert them.
  */
-.gtfs-viewer .maplibregl-ctrl-group,
-.gtfs-viewer .maplibregl-ctrl-attrib,
-.gtfs-viewer .maplibregl-ctrl-scale {
-  background: var(--panel);
+/* Written one class heavier than MapLibre's own rules, so the result does not
+   depend on which stylesheet a host imports first. */
+.gtfs-viewer .maplibregl-ctrl.maplibregl-ctrl-group,
+.gtfs-viewer .maplibregl-ctrl.maplibregl-ctrl-attrib,
+.gtfs-viewer .maplibregl-ctrl-attrib.maplibregl-compact,
+.gtfs-viewer .maplibregl-ctrl.maplibregl-ctrl-scale {
+  background-color: var(--panel);
   color: var(--text);
 }
 
-.gtfs-viewer .maplibregl-ctrl-group:not(:empty) {
+.gtfs-viewer .maplibregl-ctrl.maplibregl-ctrl-group:not(:empty) {
   box-shadow: 0 0 0 1px var(--border);
 }
 
-.gtfs-viewer .maplibregl-ctrl-group button + button {
+.gtfs-viewer .maplibregl-ctrl-group.maplibregl-ctrl button + button {
   border-top-color: var(--border);
 }
 
-.gtfs-viewer .maplibregl-ctrl-scale { border-color: var(--muted); }
+.gtfs-viewer .maplibregl-ctrl.maplibregl-ctrl-scale { border-color: var(--muted); }
 
-.gtfs-viewer .maplibregl-ctrl-attrib a,
-.gtfs-viewer .maplibregl-ctrl-attrib-inner { color: var(--muted); }
+.gtfs-viewer .maplibregl-ctrl.maplibregl-ctrl-attrib a,
+.gtfs-viewer .maplibregl-ctrl.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-inner { color: var(--muted); }
 
-.gtfs-viewer[data-theme="dark"] .maplibregl-ctrl-icon,
-.gtfs-viewer[data-theme="dark"] .maplibregl-ctrl-attrib-button { filter: invert(1); }
+.gtfs-viewer[data-gtfs-theme="dark"] .maplibregl-ctrl-icon,
+.gtfs-viewer[data-gtfs-theme="dark"] .maplibregl-ctrl-attrib-button { filter: invert(1); }
 
 @media (prefers-color-scheme: dark) {
-  .gtfs-viewer[data-theme="auto"] .maplibregl-ctrl-icon,
-  .gtfs-viewer[data-theme="auto"] .maplibregl-ctrl-attrib-button { filter: invert(1); }
+  .gtfs-viewer[data-gtfs-theme="auto"] .maplibregl-ctrl-icon,
+  .gtfs-viewer[data-gtfs-theme="auto"] .maplibregl-ctrl-attrib-button { filter: invert(1); }
 }

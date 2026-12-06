@@ -55,7 +55,7 @@ describe("applyTheme", () => {
   it("sets the mode and the tokens on the root", () => {
     const root = fakeRoot();
     applyTheme(root as unknown as Element, { mode: "dark", tokens: { accent: "#3959fa" } });
-    expect(root.attributes.get("data-theme")).toBe("dark");
+    expect(root.attributes.get("data-gtfs-theme")).toBe("dark");
     expect(root.styleMap.get("--accent")).toBe("#3959fa");
   });
 
@@ -63,9 +63,22 @@ describe("applyTheme", () => {
     const root = fakeRoot();
     applyTheme(root as unknown as Element, { mode: "dark", tokens: { accent: "#3959fa" } });
     applyTheme(root as unknown as Element, { tokens: { panel: "#fff" } });
-    expect(root.attributes.has("data-theme")).toBe(false);
+    expect(root.attributes.has("data-gtfs-theme")).toBe(false);
     expect(root.styleMap.has("--accent")).toBe(false);
     expect(root.styleMap.get("--panel")).toBe("#fff");
+  });
+
+  it("leaves a root alone that another viewer has themed since", () => {
+    const root = fakeRoot();
+    const first = {};
+    const second = {};
+    applyTheme(root as unknown as Element, { mode: "dark" }, first);
+    applyTheme(root as unknown as Element, { mode: "auto", tokens: { accent: "#3959fa" } }, second);
+    clearTheme(root as unknown as Element, first);
+    expect(root.attributes.get("data-gtfs-theme")).toBe("auto");
+    expect(root.styleMap.get("--accent")).toBe("#3959fa");
+    clearTheme(root as unknown as Element, second);
+    expect(root.attributes.size).toBe(0);
   });
 
   it("takes everything back on clear", () => {

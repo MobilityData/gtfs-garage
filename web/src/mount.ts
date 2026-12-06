@@ -243,7 +243,10 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
   const source: ViewerSource = options.source ?? new RestSource(options.baseUrl);
 
   buildViewer(root, parts);
-  applyTheme(root, options.theme);
+  // Identifies this viewer's theme on the root; see `clearTheme`.
+  const themeOwner = {};
+  let destroyed = false;
+  applyTheme(root, options.theme, themeOwner);
   const dom = createDom(root);
   const state = createState();
 
@@ -572,10 +575,11 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
       map?.destroy();
       root.replaceChildren();
       root.classList.remove("gtfs-viewer");
-      clearTheme(root);
+      destroyed = true;
+      clearTheme(root, themeOwner);
     },
     setTheme(theme) {
-      applyTheme(root, theme);
+      if (!destroyed) applyTheme(root, theme, themeOwner);
     },
   };
 }

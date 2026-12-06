@@ -16,6 +16,7 @@ import type { ViewerSource } from "./sources/types";
 import { progressLine } from "./ui/load-progress";
 
 export type { DatasetProvider, DatasetState } from "./dataset";
+export type { ThemeMode, ThemeTokens, ViewerTheme } from "./theme";
 
 const DEFAULT_POLL_MS = 500;
 
@@ -64,9 +65,9 @@ export async function mountDataset(root: Element, options: DatasetOptions): Prom
   // waiting is the one the viewer opens with.
   let theme: ViewerTheme | undefined = viewer.theme;
   const say = statusPanel(root);
-  applyTheme(root, theme);
   const claim = {};
   owner.set(root, claim);
+  applyTheme(root, theme, claim);
   const controller = new AbortController();
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -143,12 +144,13 @@ export async function mountDataset(root: Element, options: DatasetOptions): Prom
       owner.delete(root);
       root.replaceChildren();
       root.classList.remove("gtfs-viewer");
-      clearTheme(root);
+      clearTheme(root, claim);
     },
     setTheme(next) {
+      if (destroyed) return;
       theme = next;
       if (mounted) mounted.setTheme(next);
-      else if (!destroyed && owner.get(root) === claim) applyTheme(root, next);
+      else if (owner.get(root) === claim) applyTheme(root, next, claim);
     },
   };
 }

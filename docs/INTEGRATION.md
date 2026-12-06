@@ -178,14 +178,23 @@ when it changes.
 | `radiusLg` | `--radius-lg` | Panels and cards |
 | `font` | `--font` | Every text |
 
-From CSS, override the custom properties on the same class. The dark preset is
-`.gtfs-viewer[data-theme="dark"]`, so a stylesheet theming dark mode targets
-that selector:
+From CSS, override the custom properties on the same class. The presets are
+attribute selectors on the root, one class heavier than `.gtfs-viewer`, so a
+dark-mode override has to name them: `data-gtfs-theme="dark"`, and
+`data-gtfs-theme="auto"` inside the dark media query for `auto`. The attribute
+is namespaced, so a `data-theme` your page puts on the same element is left
+alone.
 
 ```css
 .gtfs-viewer { --accent: #3959fa; --font: "Mulish", sans-serif; }
-.gtfs-viewer[data-theme="dark"] { --accent: #96a1ff; }
+.gtfs-viewer[data-gtfs-theme="dark"] { --accent: #96a1ff; }
+@media (prefers-color-scheme: dark) {
+  .gtfs-viewer[data-gtfs-theme="auto"] { --accent: #96a1ff; }
+}
 ```
+
+Dark tokens belong with `mode: "dark"` (or `"auto"`): the mode is also what
+switches the map controls' icons to light ones.
 
 A host with its own design system usually maps its theme onto the tokens when
 it mounts the viewer, and calls `setTheme` again when its theme changes, for
@@ -209,9 +218,9 @@ example from a component library's palette:
 />
 ```
 
-The map's own colours are not tokens: routes are drawn in each route's
-`route_color`, and the basemap is chosen with the `basemap` option, which is
-where a dark map comes from.
+The map's layers are not themed: routes are drawn in each route's
+`route_color`, stops in a fixed dark colour, and the basemap is whatever the
+`basemap` option names. The map's controls follow the tokens.
 
 ## Where the data comes from
 
