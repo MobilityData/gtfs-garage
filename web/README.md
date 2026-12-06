@@ -97,14 +97,21 @@ for the whole interface and the helpers a screen can build on.
 ## Styling
 
 Every rule is scoped under `.gtfs-viewer`, so the stylesheet cannot reach your
-page. The design tokens are declared on that class and are the theming API:
+page. Every colour, radius and font comes from a design token, set from script
+or from CSS:
+
+```ts
+const viewer = await mount(root, { theme: { mode: "auto", tokens: { accent: "#3959fa" } } });
+viewer.setTheme({ mode: "dark" });   // follow the host's own toggle
+```
 
 ```css
-.gtfs-viewer {
-  --accent: #2563eb;
-  --font: "Inter", sans-serif;
-}
+.gtfs-viewer { --accent: #3959fa; --font: "Inter", sans-serif; }
 ```
+
+There are light and dark presets, and `auto` follows the reader's system. See
+[Styling](https://github.com/MobilityData/gtfs-garage/blob/main/docs/INTEGRATION.md#styling)
+for every token.
 
 ## Documentation
 

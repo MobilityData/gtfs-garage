@@ -1,7 +1,8 @@
 /*
  * The design tokens live on the viewer rather than on `:root`, so a host can
  * override them per instance and two viewers can be themed differently. They
- * are the theming API: everything below is written in terms of them.
+ * are the theming API: everything below is written in terms of them, and
+ * `theme.ts` lists them for hosts that set them from script.
  */
 .gtfs-viewer {
   --bg: #f7f7f8;
@@ -10,10 +11,21 @@
   --text: #1c1e21;
   --muted: #6b7280;
   --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-contrast: #ffffff;
   --accent-bg: #eef2ff;
   --chip-bg: #eef1f5;
+  --hover-bg: #fafafa;
+  --success: #15803d;
+  --warning: #b45309;
+  --error: #b91c1c;
+  --overlay: rgba(20, 20, 25, 0.45);
+  --shadow-color: rgb(0 0 0 / 12%);
+  --radius: 6px;
+  --radius-lg: 8px;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 
+  color-scheme: light;
   font-family: var(--font);
   color: var(--text);
   background: var(--bg);
@@ -26,6 +38,55 @@
 }
 
 .gtfs-viewer, .gtfs-viewer * { box-sizing: border-box; }
+
+/*
+ * The dark preset, chosen with `data-theme="dark"`, or with "auto" when the
+ * reader's system asks for it. A host's own token overrides still win: they
+ * are set inline on the root.
+ */
+.gtfs-viewer[data-theme="dark"] {
+  --bg: #121417;
+  --panel: #1b1e23;
+  --border: #30353d;
+  --text: #e6e8eb;
+  --muted: #9aa3ae;
+  --accent: #60a5fa;
+  --accent-hover: #93c5fd;
+  --accent-contrast: #0b1220;
+  --accent-bg: #1e2a3d;
+  --chip-bg: #262a31;
+  --hover-bg: #22262c;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --error: #f87171;
+  --overlay: rgba(0, 0, 0, 0.6);
+  --shadow-color: rgb(0 0 0 / 45%);
+
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  .gtfs-viewer[data-theme="auto"] {
+    --bg: #121417;
+    --panel: #1b1e23;
+    --border: #30353d;
+    --text: #e6e8eb;
+    --muted: #9aa3ae;
+    --accent: #60a5fa;
+    --accent-hover: #93c5fd;
+    --accent-contrast: #0b1220;
+    --accent-bg: #1e2a3d;
+    --chip-bg: #262a31;
+    --hover-bg: #22262c;
+    --success: #4ade80;
+    --warning: #fbbf24;
+    --error: #f87171;
+    --overlay: rgba(0, 0, 0, 0.6);
+    --shadow-color: rgb(0 0 0 / 45%);
+
+    color-scheme: dark;
+  }
+}
 
 .gtfs-viewer header {
   display: flex;
@@ -56,13 +117,13 @@
   cursor: pointer;
   border: 1px solid var(--border);
   background: var(--panel);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 6px 10px;
 }
 
 .gtfs-viewer button.primary {
   background: var(--accent);
-  color: white;
+  color: var(--accent-contrast);
   border-color: var(--accent);
 }
 
@@ -92,7 +153,7 @@
   display: flex;
   justify-content: space-between;
   padding: 7px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   cursor: pointer;
   font-size: 13px;
 }
@@ -241,7 +302,7 @@
   padding: 24px;
 }
 
-.gtfs-viewer [data-el="dataset-status"] .is-error { color: #b42318; }
+.gtfs-viewer [data-el="dataset-status"] .is-error { color: var(--error); }
 
 .gtfs-viewer [data-el="table-scroll"] {
   flex: 1;
@@ -268,7 +329,7 @@
   z-index: 1;
 }
 
-.gtfs-viewer tr:hover td { background: #fafafa; }
+.gtfs-viewer tr:hover td { background: var(--hover-bg); }
 
 .gtfs-viewer a.fk-link {
   color: var(--accent);
@@ -308,7 +369,7 @@
 .gtfs-viewer [data-el="load-overlay"] {
   position: fixed;
   inset: 0;
-  background: rgba(20, 20, 25, 0.45);
+  background: var(--overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -319,7 +380,7 @@
 
 .gtfs-viewer [data-el="load-panel"] {
   background: var(--panel);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   padding: 24px;
   width: 420px;
   max-width: 90vw;
@@ -329,7 +390,7 @@
 
 .gtfs-viewer [data-el="dropzone"] {
   border: 2px dashed var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   padding: 24px;
   text-align: center;
   color: var(--muted);
@@ -345,7 +406,7 @@
   width: 100%;
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   font: inherit;
   margin-bottom: 10px;
 }
@@ -411,7 +472,7 @@
   z-index: 5;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   padding: 12px 14px;
   font-size: 12.5px;
   /* Wide enough for a feed's label beside its buttons, and for the file table,
@@ -420,7 +481,7 @@
   max-width: 90vw;
   max-height: 70vh;
   overflow: auto;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+  box-shadow: 0 6px 20px var(--shadow-color);
 }
 
 .gtfs-viewer [data-el="options-panel"].hidden { display: none; }
@@ -478,7 +539,7 @@
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--bg);
 }
 
@@ -617,12 +678,12 @@
   z-index: 2;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 5px 10px;
   color: var(--muted);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 10%);
+  box-shadow: 0 2px 8px var(--shadow-color);
   pointer-events: none;
 }
 
@@ -732,7 +793,7 @@
 .gtfs-viewer .window-badge {
   text-align: right;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   padding: 8px 12px;
   background: var(--panel);
   font: inherit;
@@ -740,15 +801,15 @@
 }
 .gtfs-viewer .window-dates { font-size: 12px; color: var(--muted); }
 .gtfs-viewer .window-remaining { font-weight: 600; font-size: 14px; }
-.gtfs-viewer .window-ok .window-remaining { color: #15803d; }
-.gtfs-viewer .window-warn .window-remaining { color: #b45309; }
-.gtfs-viewer .window-gone .window-remaining { color: #b91c1c; }
+.gtfs-viewer .window-ok .window-remaining { color: var(--success); }
+.gtfs-viewer .window-warn .window-remaining { color: var(--warning); }
+.gtfs-viewer .window-gone .window-remaining { color: var(--error); }
 
 .gtfs-viewer .stat-row { display: flex; flex-wrap: wrap; gap: 10px; }
 .gtfs-viewer .stat {
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   padding: 10px 14px;
   min-width: 104px;
 }
@@ -789,7 +850,7 @@
 }
 .gtfs-viewer .feature {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   padding: 8px 10px;
   background: var(--panel);
 }
@@ -876,10 +937,10 @@
 /* A ramp rather than one colour at four opacities: the pale end has to stay
    distinguishable from "nothing runs", which is the whole point of the grid. */
 .gtfs-viewer .day-0 { background: var(--chip-bg); }
-.gtfs-viewer .day-1 { background: #cfe0fb; color: #1e3a8a; }
-.gtfs-viewer .day-2 { background: #9dc1f7; color: #1e3a8a; }
-.gtfs-viewer .day-3 { background: #5d93ee; color: #fff; }
-.gtfs-viewer .day-4 { background: #2563eb; color: #fff; }
+.gtfs-viewer .day-1 { background: color-mix(in srgb, var(--accent) 22%, var(--panel)); color: var(--text); }
+.gtfs-viewer .day-2 { background: color-mix(in srgb, var(--accent) 45%, var(--panel)); color: var(--text); }
+.gtfs-viewer .day-3 { background: color-mix(in srgb, var(--accent) 75%, var(--panel)); color: var(--accent-contrast); }
+.gtfs-viewer .day-4 { background: var(--accent); color: var(--accent-contrast); }
 .gtfs-viewer .day-blank { background: none; }
 
 /* Grows into the room it has and gives it back when there is none: a fixed
@@ -890,7 +951,7 @@
   font-size: 13px;
   padding: 6px 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   flex: 1 1 160px;
   min-width: 0;
   max-width: 320px;
@@ -917,7 +978,7 @@
 .gtfs-viewer .direction-list { display: flex; flex-wrap: wrap; gap: 10px; }
 .gtfs-viewer .direction {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   padding: 10px 12px;
   background: var(--panel);
   min-width: 180px;
@@ -928,7 +989,7 @@
 .gtfs-viewer .pattern-list { display: flex; flex-direction: column; gap: 6px; }
 .gtfs-viewer details.pattern {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--panel);
   padding: 8px 12px;
 }
@@ -974,7 +1035,7 @@
 
 .gtfs-viewer .day-panel {
   border: 1px solid var(--accent);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--panel);
   padding: 10px 12px;
   margin-top: 14px;
@@ -1013,7 +1074,7 @@
   margin-top: 12px;
   padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--panel);
   font-size: 12px;
 }
@@ -1057,7 +1118,7 @@
 .gtfs-viewer [data-el="mode-switch"] {
   display: inline-flex;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   overflow: hidden;
 }
 
@@ -1121,8 +1182,8 @@
   min-width: 280px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 6px 24px var(--shadow-color);
   padding: 4px;
 }
 
@@ -1135,7 +1196,7 @@
   background: none;
   text-align: left;
   padding: 7px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   font-size: 13px;
 }
 
@@ -1188,7 +1249,7 @@
   min-width: 3px;
 }
 
-.gtfs-viewer .period-bar:hover { background: #1d4ed8; }
+.gtfs-viewer .period-bar:hover { background: var(--accent-hover); }
 
 .gtfs-viewer .period-days {
   width: 62px;
@@ -1230,7 +1291,7 @@
   align-items: flex-start;
   padding: 10px 14px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--panel);
   text-align: left;
 }
@@ -1251,7 +1312,7 @@
   overflow: auto;
   max-height: 100%;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--panel);
 }
 
@@ -1377,14 +1438,14 @@
   height: 18px;
   border-radius: 50%;
   border: 2px solid var(--accent);
-  background: rgba(37, 99, 235, 0.18);
-  box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.5);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 50%, transparent);
   animation: gtfs-stop-mark 1.4s ease-out 3;
 }
 
 @keyframes gtfs-stop-mark {
-  from { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.5); }
-  to { box-shadow: 0 0 0 16px rgba(37, 99, 235, 0); }
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 50%, transparent); }
+  to { box-shadow: 0 0 0 16px color-mix(in srgb, var(--accent) 0%, transparent); }
 }
 
 /* A reader who asked not to be moved by animation is told once, statically. */
@@ -1442,11 +1503,11 @@
    shown, dimmed, rather than vanishing as the reader narrows. */
 .gtfs-viewer .facet-chip.active {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-contrast);
   border-color: var(--accent);
 }
 
-.gtfs-viewer .facet-chip.active .chip-count { color: rgba(255, 255, 255, 0.8); }
+.gtfs-viewer .facet-chip.active .chip-count { color: color-mix(in srgb, var(--accent-contrast) 80%, transparent); }
 
 .gtfs-viewer .facet-chip.facet-empty { opacity: 0.45; }
 
@@ -1461,3 +1522,38 @@
 }
 
 .gtfs-viewer .facet-summary .explore-hint { font-weight: 400; }
+
+/* --- The map's controls --------------------------------------------------- */
+
+/*
+ * MapLibre draws its controls in its own white, which a dark theme would leave
+ * as bright boxes over the map. Their icons are dark images, so the dark
+ * presets invert them.
+ */
+.gtfs-viewer .maplibregl-ctrl-group,
+.gtfs-viewer .maplibregl-ctrl-attrib,
+.gtfs-viewer .maplibregl-ctrl-scale {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.gtfs-viewer .maplibregl-ctrl-group:not(:empty) {
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.gtfs-viewer .maplibregl-ctrl-group button + button {
+  border-top-color: var(--border);
+}
+
+.gtfs-viewer .maplibregl-ctrl-scale { border-color: var(--muted); }
+
+.gtfs-viewer .maplibregl-ctrl-attrib a,
+.gtfs-viewer .maplibregl-ctrl-attrib-inner { color: var(--muted); }
+
+.gtfs-viewer[data-theme="dark"] .maplibregl-ctrl-icon,
+.gtfs-viewer[data-theme="dark"] .maplibregl-ctrl-attrib-button { filter: invert(1); }
+
+@media (prefers-color-scheme: dark) {
+  .gtfs-viewer[data-theme="auto"] .maplibregl-ctrl-icon,
+  .gtfs-viewer[data-theme="auto"] .maplibregl-ctrl-attrib-button { filter: invert(1); }
+}

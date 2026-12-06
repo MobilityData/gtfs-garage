@@ -136,22 +136,82 @@ is showing is remembered in `localStorage` under `gtfs-garage.map-visible`.
 ## Styling
 
 Every rule is scoped under `.gtfs-viewer`, so the stylesheet cannot reach your
-page. The design tokens are declared on that class and are the theming API:
+page, and every colour, radius and font in it comes from a design token: a
+custom property declared on that class. The tokens are the theming API. Set
+them from script with the `theme` option, or from CSS.
+
+```ts
+const viewer = await mount(root, {
+  theme: {
+    mode: "auto",                       // "light" (default), "dark" or "auto"
+    tokens: { accent: "#3959fa", font: '"Mulish", sans-serif', radius: "4px" },
+  },
+});
+
+viewer.setTheme({ mode: "dark", tokens: { accent: "#96a1ff" } });   // later, e.g. on a toggle
+```
+
+`mode` picks the preset the tokens start from: `auto` follows the reader's
+system setting. `tokens` overrides any of them; a token left out keeps the
+preset's value. They are set inline on the root, so they win over both presets
+and over your stylesheet. `setTheme` replaces the whole theme, tokens included.
+The React components take the same object as their `theme` prop and follow it
+when it changes.
+
+| Token | CSS property | Used for |
+|---|---|---|
+| `bg` | `--bg` | The viewer's background, behind the panels |
+| `panel` | `--panel` | Panels, headers, buttons, table headings |
+| `border` | `--border` | Borders and dividers |
+| `text` | `--text` | Body text |
+| `muted` | `--muted` | Secondary text: counts, hints, labels |
+| `accent` | `--accent` | Links, selection, primary buttons, the calendar ramp |
+| `accentHover` | `--accent-hover` | An accent element under the pointer |
+| `accentContrast` | `--accent-contrast` | Text on an accent background |
+| `accentBg` | `--accent-bg` | The background of something selected or highlighted |
+| `chipBg` | `--chip-bg` | Chips and empty calendar days |
+| `hoverBg` | `--hover-bg` | A table row under the pointer |
+| `success`, `warning`, `error` | `--success`, `--warning`, `--error` | Status text, such as how long a feed has left |
+| `overlay` | `--overlay` | Behind a modal dialog |
+| `shadowColor` | `--shadow-color` | Shadows of floating panels |
+| `radius` | `--radius` | Buttons, inputs and chips |
+| `radiusLg` | `--radius-lg` | Panels and cards |
+| `font` | `--font` | Every text |
+
+From CSS, override the custom properties on the same class. The dark preset is
+`.gtfs-viewer[data-theme="dark"]`, so a stylesheet theming dark mode targets
+that selector:
 
 ```css
-/* The defaults. Override any of them on the same class. */
-.gtfs-viewer {
-  --bg: #f7f7f8;
-  --panel: #ffffff;
-  --border: #dcdde0;
-  --text: #1c1e21;
-  --muted: #6b7280;
-  --accent: #2563eb;
-  --accent-bg: #eef2ff;
-  --chip-bg: #eef1f5;
-  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-}
+.gtfs-viewer { --accent: #3959fa; --font: "Mulish", sans-serif; }
+.gtfs-viewer[data-theme="dark"] { --accent: #96a1ff; }
 ```
+
+A host with its own design system usually maps its theme onto the tokens when
+it mounts the viewer, and calls `setTheme` again when its theme changes, for
+example from a component library's palette:
+
+```tsx
+<GtfsGarage
+  theme={{
+    mode: palette.mode,
+    tokens: {
+      accent: palette.primary.main,
+      accentContrast: palette.primary.contrastText,
+      panel: palette.background.paper,
+      bg: palette.background.default,
+      text: palette.text.primary,
+      muted: palette.text.secondary,
+      border: palette.divider,
+      font: typography.fontFamily,
+    },
+  }}
+/>
+```
+
+The map's own colours are not tokens: routes are drawn in each route's
+`route_color`, and the basemap is chosen with the `basemap` option, which is
+where a dark map comes from.
 
 ## Where the data comes from
 

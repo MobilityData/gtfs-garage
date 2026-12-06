@@ -11,6 +11,7 @@
 
 import { decideDataset, type DatasetProvider, type DatasetState } from "./dataset";
 import { mount, type Viewer, type ViewerOptions } from "./mount";
+import { applyTheme, clearTheme, type ViewerTheme } from "./theme";
 import type { ViewerSource } from "./sources/types";
 import { progressLine } from "./ui/load-progress";
 
@@ -59,7 +60,11 @@ function statusPanel(root: Element): (text: string, tone?: "normal" | "error") =
 export async function mountDataset(root: Element, options: DatasetOptions): Promise<Viewer> {
   const { dataset, pollMs = DEFAULT_POLL_MS, description = "the dataset", ...viewer } = options;
 
+  // The waiting states are drawn in the host's theme too, and a theme set while
+  // waiting is the one the viewer opens with.
+  let theme: ViewerTheme | undefined = viewer.theme;
   const say = statusPanel(root);
+  applyTheme(root, theme);
   const claim = {};
   owner.set(root, claim);
   const controller = new AbortController();
@@ -80,7 +85,7 @@ export async function mountDataset(root: Element, options: DatasetOptions): Prom
     // This wrapper asked the provider for the source, so this wrapper closes
     // it. Nothing else can: the host never sees it.
     opened = source;
-    const viewerHandle = await mount(root, { ...viewer, source });
+    const viewerHandle = await mount(root, { ...viewer, theme, source });
 
     // The host may have given up, or another mount taken the root, while the
     // viewer was opening.
@@ -138,6 +143,12 @@ export async function mountDataset(root: Element, options: DatasetOptions): Prom
       owner.delete(root);
       root.replaceChildren();
       root.classList.remove("gtfs-viewer");
+      clearTheme(root);
+    },
+    setTheme(next) {
+      theme = next;
+      if (mounted) mounted.setTheme(next);
+      else if (!destroyed && owner.get(root) === claim) applyTheme(root, next);
     },
   };
 }

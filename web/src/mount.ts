@@ -11,6 +11,7 @@ import "./style.css";
 
 import { createDom } from "./dom";
 import { buildViewer, type ViewerParts } from "./markup";
+import { applyTheme, clearTheme, type ViewerTheme } from "./theme";
 import { RestSource } from "./sources/rest";
 import type { Dom } from "./dom";
 import type { FeatureCollection, TablesResponse, ViewerSource } from "./sources/types";
@@ -28,6 +29,7 @@ import { renderSidebar } from "./ui/sidebar";
 import { TableView } from "./ui/table";
 
 export type { ViewerParts } from "./markup";
+export type { ThemeMode, ThemeTokens, ViewerTheme } from "./theme";
 
 /**
  * What a focus actually put on the map.
@@ -135,6 +137,11 @@ export interface ViewerOptions {
    * leaves its host's address bar alone.
    */
   history?: HistoryPort;
+  /**
+   * The preset and token overrides to draw with. Defaults to the light preset
+   * and the stylesheet's tokens. Change it later with `Viewer.setTheme`.
+   */
+  theme?: ViewerTheme;
 }
 
 /**
@@ -210,6 +217,11 @@ export interface Viewer {
    * contexts, of which a browser allows only a handful.
    */
   destroy(): void;
+  /**
+   * Replace the theme, for a host whose own theme changes while the viewer is
+   * open, such as a light/dark toggle. The previous theme's tokens are removed.
+   */
+  setTheme(theme: ViewerTheme | undefined): void;
 }
 
 const EMBEDDED = { load: false, options: false } as const;
@@ -231,6 +243,7 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
   const source: ViewerSource = options.source ?? new RestSource(options.baseUrl);
 
   buildViewer(root, parts);
+  applyTheme(root, options.theme);
   const dom = createDom(root);
   const state = createState();
 
@@ -559,6 +572,10 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
       map?.destroy();
       root.replaceChildren();
       root.classList.remove("gtfs-viewer");
+      clearTheme(root);
+    },
+    setTheme(theme) {
+      applyTheme(root, theme);
     },
   };
 }
