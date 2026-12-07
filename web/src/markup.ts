@@ -50,7 +50,7 @@ const header = (parts: Required<ViewerParts>) => `
     ${modes()}
     <div data-el="source-label">No feed loaded</div>
     ${parts.options ? `<button data-el="options-btn" title="Workdir and load report">⚙ Options</button>` : ""}
-    ${parts.map ? `<button data-el="toggle-map-btn">Hide map</button>` : ""}
+    ${parts.map ? `<button data-el="toggle-map-btn" hidden>Hide map</button>` : ""}
     ${parts.load ? `<button data-el="open-load-btn">Load feed</button>` : ""}
   </header>`;
 
@@ -100,7 +100,7 @@ const options = () => `
 const browse = (parts: Required<ViewerParts>) => `
   <div data-el="layout">
     <div data-el="sidebar"></div>
-    <div data-el="content">
+    <div data-el="content" data-layout="none">
       <!--
         Back and the day sit above *both* panes - outside the pane wrapper, not
         inside the browsing half - because a screen can ask for the map above it
