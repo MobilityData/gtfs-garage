@@ -54,8 +54,16 @@ from `core/` (loading, converting and querying, no web server) and
 `gtfs-garage`, which pins the core exactly. Bump `__version__` in both
 `src/gtfs_garage/__init__.py` and `core/src/gtfs_garage_core/__init__.py`, and
 the `gtfs-garage-core==` pin in `pyproject.toml`, to the same version;
-`version-python.yml` refuses a pull request where they differ. The release
-workflow then builds the frontend and publishes both packages to PyPI.
+`version-python.yml` refuses a pull request where they differ. The interface
+ships inside the `gtfs-garage` wheel, so a change under `web/src/` needs this
+bump as well as the one to `web/package.json`.
+
+Every merge to `main` runs `release.yml`, which builds every file once and then
+publishes what is new: both Python packages to PyPI, the viewer to npm when
+`web/package.json` moved, and a GitHub Release tagged `v<version>` when that
+tag does not exist yet. The release carries the wheels and sdists, the npm
+tarball, `GtfsGarageAPI.yaml`, `gtfs-schema.json` and a `SHA256SUMS` file,
+with notes generated from the merged pull request titles.
 
 For a local environment by hand, install the two together so the pin is met
 from the checkout: `pip install -e ./core -e '.[dev]'`. The scripts do this.

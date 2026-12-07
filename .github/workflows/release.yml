@@ -1,9 +1,15 @@
 name: Release
 
-# A merge to main releases whichever package's version moved. The version in
-# each package's own file is the source of truth, so the two release
-# independently - a UI-only change does not republish the Python package.
+# A merge to main releases whatever is new. The version in each package's own
+# file is the source of truth: the Python packages and the npm package publish
+# independently, and a Python version with no GitHub Release yet gets one.
 #
+# Every file is built once, in `build`, and the same files go to PyPI, npm and
+# the GitHub Release. A version a registry already has is attached as the
+# registry serves it, so SHA256SUMS always matches what users download.
+#
+# No concurrency group: GitHub keeps one pending run per group and cancels the
+# rest, which would skip a version. Every step is safe to run twice instead.
 on:
   push:
     branches: [main]
@@ -13,12 +19,84 @@ permissions:
   contents: read
 
 jobs:
-  publish:
-    name: Build and publish to PyPI
+  plan:
+    name: What is due
+    # A manual run can be started on any branch; only main is released.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    permissions:
-      # Trusted publishing: no API token stored in the repository.
-      id-token: write
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      ui_version: ${{ steps.check.outputs.ui_version }}
+      pypi: ${{ steps.check.outputs.pypi }}
+      npm: ${{ steps.check.outputs.npm }}
+      github: ${{ steps.check.outputs.github }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compare the versions with what is published
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          read_version() { sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$1"; }
+          version=$(read_version src/gtfs_garage/__init__.py)
+          core_version=$(read_version core/src/gtfs_garage_core/__init__.py)
+          if [ "$version" != "$core_version" ]; then
+            echo "::error::gtfs-garage $version and gtfs-garage-core $core_version must be released at the same version"
+            exit 1
+          fi
+          ui_name=$(jq -r .name web/package.json)
+          ui_version=$(jq -r .version web/package.json)
+
+          # Only a 404 means "not published"; any other answer stops the run
+          # rather than trying to publish over a version that exists.
+          pypi=false
+          for package in gtfs-garage-core gtfs-garage; do
+            status=$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/$package/$version/json")
+            case "$status" in
+              200) echo "$package $version is already on PyPI" ;;
+              404) pypi=true ;;
+              *) echo "::error::PyPI answered $status for $package $version"; exit 1 ;;
+            esac
+          done
+
+          npm=false
+          if answer=$(npm view "$ui_name@$ui_version" version 2>&1); then
+            if [ -n "$answer" ]; then
+              echo "$ui_name $ui_version is already on npm"
+            else
+              npm=true
+            fi
+          elif grep -q E404 <<<"$answer"; then
+            npm=true
+          else
+            echo "::error::npm view $ui_name@$ui_version failed: $answer"
+            exit 1
+          fi
+
+          # A draft is a release whose files did not all upload; it is still due.
+          github=true
+          if draft=$(gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null) \
+              && [ "$draft" = "false" ]; then
+            echo "v$version is already released on GitHub"
+            github=false
+          fi
+
+          {
+            echo "version=$version"
+            echo "ui_version=$ui_version"
+            echo "pypi=$pypi"
+            echo "npm=$npm"
+            echo "github=$github"
+          } >> "$GITHUB_OUTPUT"
+          echo "due: pypi=$pypi npm=$npm github=$github"
+
+  build:
+    name: Build the release files
+    needs: plan
+    if: needs.plan.outputs.pypi == 'true' || needs.plan.outputs.npm == 'true' || needs.plan.outputs.github == 'true'
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
@@ -32,132 +110,186 @@ jobs:
         with:
           python-version: "3.11"
 
-      # Both distributions are built from this repository and released together
-      # at one version: gtfs-garage-core from core/, and gtfs-garage, which pins
-      # it exactly. Either one missing from PyPI means a release is due.
-      - name: Is this version already on PyPI?
-        id: check
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ./core -e .
-          version=$(python -c "import gtfs_garage; print(gtfs_garage.__version__)")
-          core_version=$(python -c "import gtfs_garage_core; print(gtfs_garage_core.__version__)")
-          if [ "$version" != "$core_version" ]; then
-            echo "::error::gtfs-garage $version and gtfs-garage-core $core_version must be released at the same version"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          publish=false
-          for package in gtfs-garage-core gtfs-garage; do
-            if curl -sfo /dev/null "https://pypi.org/pypi/$package/$version/json"; then
-              echo "$package $version is already published"
-            else
-              publish=true
-            fi
-          done
-          echo "publish=$publish" >> "$GITHUB_OUTPUT"
-
-      - name: Build the frontend
-        if: steps.check.outputs.publish == 'true'
+      # The wheel carries the app's interface, so it is built before packaging.
+      - name: Build the frontend and the npm library
         working-directory: web
-        run: yarn install --frozen-lockfile && yarn build
+        run: yarn install --frozen-lockfile && yarn build && yarn build:lib
 
-      - name: Build
-        if: steps.check.outputs.publish == 'true'
+      - name: Build the Python packages
         run: |
-          pip install build
+          python -m pip install --upgrade pip build
           python -m build core --outdir dist
           python -m build --outdir dist
 
-      - name: The wheels must contain the frontend and the data
-        if: steps.check.outputs.publish == 'true'
+      - name: Pack the npm package
+        run: |
+          mkdir -p npm
+          (cd web && npm pack --pack-destination ../npm)
+
+      - name: The packages must contain what they promise
         run: |
           python - <<'PY'
-          import glob, zipfile
+          import glob, tarfile, zipfile
           app = zipfile.ZipFile(sorted(glob.glob("dist/gtfs_garage-*.whl"))[-1]).namelist()
           assert "gtfs_garage/web/index.html" in app, "frontend missing from the gtfs-garage wheel"
           core = zipfile.ZipFile(sorted(glob.glob("dist/gtfs_garage_core-*.whl"))[-1]).namelist()
           assert "gtfs_garage_core/data/gtfs-schema.json" in core, "schema missing from the gtfs-garage-core wheel"
           assert not any(n.startswith("gtfs_garage_core/") for n in app), "the core is duplicated in gtfs-garage"
-          print("both wheels contain what they should")
+
+          # Every file the exports map names. A build that silently stopped
+          # producing one would publish a package whose imports resolve to nothing.
+          ui = set(tarfile.open(glob.glob("npm/*.tgz")[0]).getnames())
+          for name in ["mount.js", "mount.d.ts", "dataset.js", "mount-dataset.d.ts",
+                       "parquet.js", "sources/parquet.d.ts", "map.js", "map-part.d.ts",
+                       "react.js", "react.d.ts", "gtfs-garage-web.css"]:
+              assert f"package/dist/{name}" in ui, f"dist/{name} missing from the npm package"
+          print("every package contains what it should")
           PY
 
-      # Uploads both. The core goes up in the same step as the package that
-      # pins it, and a file already on PyPI - a rerun after a partial upload -
-      # is skipped rather than failing the release.
-      - uses: pypa/gh-action-pypi-publish@release/v1
-        if: steps.check.outputs.publish == 'true'
+      # A rebuild is never byte-identical to what a registry already serves,
+      # so a published version is attached as downloaded from that registry.
+      - name: Collect the GitHub Release files
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          UI_VERSION: ${{ needs.plan.outputs.ui_version }}
+        run: |
+          set -euo pipefail
+          mkdir -p github
+          for package in gtfs-garage-core gtfs-garage; do
+            files=$(curl -sf "https://pypi.org/pypi/$package/$VERSION/json" | jq -r '.urls[].url' || true)
+            if [ -n "$files" ]; then
+              echo "$package $VERSION: attaching the files PyPI serves"
+              (cd github && xargs -n1 curl -sfLO <<<"$files")
+            else
+              echo "$package $VERSION: attaching this build"
+              cp dist/"${package//-/_}"-"$VERSION"* github/
+            fi
+          done
+          if npm view "gtfs-garage-web@$UI_VERSION" version >/dev/null 2>&1; then
+            echo "gtfs-garage-web $UI_VERSION: attaching the tarball npm serves"
+            npm pack "gtfs-garage-web@$UI_VERSION" --pack-destination github --quiet
+          else
+            echo "gtfs-garage-web $UI_VERSION: attaching this build"
+            cp npm/*.tgz github/
+          fi
+          cp docs/GtfsGarageAPI.yaml core/src/gtfs_garage_core/data/gtfs-schema.json github/
+          (cd github && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+
+      - uses: actions/upload-artifact@v7
         with:
+          name: release-files
+          path: |
+            dist/
+            npm/
+            github/
+          if-no-files-found: error
+
+  pypi:
+    name: Publish to PyPI
+    needs: [plan, build]
+    if: needs.plan.outputs.pypi == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      # Trusted publishing: no API token stored in the repository.
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-files
+
+      # A file already on PyPI - a rerun after a partial upload - is skipped
+      # rather than failing the release.
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
           skip-existing: true
 
   npm:
-    name: Build and publish to npm
+    name: Publish to npm
+    needs: [plan, build]
+    if: needs.plan.outputs.npm == 'true'
     runs-on: ubuntu-latest
     permissions:
       # Trusted publishing
       id-token: write
     # registry-url makes setup-node write an .npmrc referring to
-    # ${NODE_AUTH_TOKEN}, and yarn 1 refuses to run at all when that variable is
-    # unset. setup-node v4 papered over this by exporting a dummy token; v7
-    # exports nothing unless you supply one. Trusted publishing means we have no
-    # token to supply, so define it as empty.
+    # ${NODE_AUTH_TOKEN}. Trusted publishing means there is no token to
+    # supply, so define it as empty.
     env:
       NODE_AUTH_TOKEN: ""
     steps:
-      - uses: actions/checkout@v7
-
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
-          cache: yarn
-          cache-dependency-path: web/yarn.lock
           registry-url: https://registry.npmjs.org
 
       # Node 22 ships npm 10, which predates trusted publishing.
       - name: Use an npm that can publish without a token
         run: npm install -g npm@latest
 
-      - name: Is this version already on npm?
-        id: check
-        working-directory: web
-        run: |
-          name=$(node -p "require('./package.json').name")
-          version=$(node -p "require('./package.json').version")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          if npm view "$name@$version" version >/dev/null 2>&1; then
-            echo "$name $version is already published; nothing to do"
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-files
 
-      - name: Build the library
-        if: steps.check.outputs.publish == 'true'
-        working-directory: web
-        run: yarn install --frozen-lockfile && yarn build:lib
-
-      # Every file the exports map names. A build that silently stopped
-      # producing one would publish a package whose imports resolve to nothing.
-      - name: The package must contain what it exports
-        if: steps.check.outputs.publish == 'true'
-        working-directory: web
-        run: |
-          for file in dist/mount.js dist/mount.d.ts \
-                      dist/dataset.js dist/mount-dataset.d.ts \
-                      dist/parquet.js dist/sources/parquet.d.ts \
-                      dist/map.js dist/map-part.d.ts \
-                      dist/react.js dist/react.d.ts \
-                      dist/gtfs-garage-web.css; do
-            test -s "$file" || { echo "::error::$file is missing or empty"; exit 1; }
-          done
-
-      # npm's OIDC exchange is best-effort and never throws: every failure path
-      # returns silently via log.verbose, so a misconfigured trusted publisher
-      # surfaces only as ENEEDAUTH further down. --loglevel=verbose is what makes
-      # the actual reason visible.
+      # npm's OIDC exchange never throws: a misconfigured trusted publisher
+      # surfaces only as ENEEDAUTH further down. --loglevel=verbose is what
+      # makes the actual reason visible. The leading ./ matters: without it npm
+      # reads "npm/<name>.tgz" as a GitHub repository.
       - name: Publish
-        if: steps.check.outputs.publish == 'true'
-        working-directory: web
         run: |
           npm --version
-          npm publish --loglevel=verbose
+          npm publish ./npm/*.tgz --loglevel=verbose
+
+  github:
+    name: Create the GitHub Release
+    needs: [plan, build, pypi, npm]
+    # Skipped publish jobs are fine (that package had nothing new); failed ones
+    # are not, or the release would list a version the registry does not have.
+    if: >-
+      !cancelled() && needs.plan.outputs.github == 'true' && needs.build.result == 'success'
+      && needs.pypi.result != 'failure' && needs.npm.result != 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-files
+
+      # Created as a draft and published only once every file is up, so a
+      # failed upload leaves a draft the next run finishes rather than a public
+      # release with files missing.
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          UI_VERSION: ${{ needs.plan.outputs.ui_version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          notes="Packages in this release:
+
+          - PyPI: [gtfs-garage $VERSION](https://pypi.org/project/gtfs-garage/$VERSION/) and [gtfs-garage-core $VERSION](https://pypi.org/project/gtfs-garage-core/$VERSION/)
+          - npm: [gtfs-garage-web $UI_VERSION](https://www.npmjs.com/package/gtfs-garage-web/v/$UI_VERSION)
+
+          Check a download with \`sha256sum --check --ignore-missing SHA256SUMS\`."
+
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" github/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            # Without an earlier release, generated notes would list every pull
+            # request since the first commit.
+            previous=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')
+            generated=()
+            if [ -n "$previous" ]; then
+              generated=(--generate-notes --notes-start-tag "$previous")
+            fi
+            gh release create "$tag" github/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "$tag" \
+              --notes "$notes" \
+              --draft \
+              "${generated[@]}"
+          fi
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false

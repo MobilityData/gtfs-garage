@@ -12,6 +12,13 @@ on:
       - "docs/GtfsGarageAPI.yaml"
       - "pyproject.toml"
       - "schema/**"
+      # The gtfs-garage wheel ships the built interface, and each Python version
+      # is a GitHub Release, so a change to the interface needs a new version too.
+      - "web/src/**"
+      - "!web/src/**/*.test.ts"
+      - "!web/src/**/*.test.tsx"
+      - "web/package.json"
+      - "web/vite.config.ts"
 
 permissions:
   contents: read
