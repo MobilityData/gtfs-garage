@@ -24,6 +24,7 @@ import { asText } from "./template";
 import type { ResolvedAction, ResolvedStep } from "./walkthrough";
 import { descriptionBlocks, renderBlock } from "./description";
 import { showColors, showColumns, showFiles, showValue, timeline } from "./explainers";
+import { alongShape, distanceMetres, lengthMetres } from "./measure";
 
 /** A host's own action. Returns a block for the panel, or nothing. */
 export type CustomAction = (
@@ -160,16 +161,7 @@ export async function serviceDay(context: ActionContext, trip: string, today: st
 
 // --------------------------------------------------------------------- map
 
-const EARTH_RADIUS_M = 6_371_008.8;
-
-/** Great-circle distance in metres between two [lon, lat] points. */
-export function distanceMetres(a: [number, number], b: [number, number]): number {
-  const rad = Math.PI / 180;
-  const dLat = (b[1] - a[1]) * rad;
-  const dLon = (b[0] - a[0]) * rad;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin(dLon / 2) ** 2;
-  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
-}
+export { distanceMetres };
 
 export function formatDistance(metres: number): string {
   return metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toFixed(metres < 10_000 ? 2 : 1)} km`;
@@ -236,6 +228,8 @@ export interface Call {
   arrival: number | null;
   departure: number | null;
   line: number | null;
+  /** `shape_dist_traveled`, when the feed gives it. */
+  distance?: number | null;
 }
 
 /** A GTFS time, which may run past 24:00, in seconds; null when empty or malformed. */
@@ -265,6 +259,7 @@ async function tripCalls(context: ActionContext, trip: string): Promise<Call[]> 
       arrival: gtfsSeconds(row[at("arrival_time")]),
       departure: gtfsSeconds(row[at("departure_time")]),
       line: page.lines?.[index] ?? null,
+      distance: number(row[at("shape_dist_traveled")]),
     }))
     .filter((call) => call.stop)
     .sort((a, b) => a.sequence - b.sequence);
@@ -382,6 +377,85 @@ async function placedCalls(
   return { calls, placed, numbers, focus: focus.length === 2 ? [focus[0], focus[1]] : null };
 }
 
+/** A cell as a number; null when empty or not one. */
+function number(value: string | null | undefined): number | null {
+  if (value === null || value === undefined || value.trim() === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Most shape points read to measure along one shape: about the longest routes feeds carry. */
+const SHAPE_POINT_LIMIT = 25_000;
+
+/**
+ * A trip's shape: its points in order and, when every point has one, each
+ * point's `shape_dist_traveled`. Null when the trip has no shape, or its
+ * shape has fewer than two points.
+ */
+async function tripShape(
+  context: ActionContext,
+  trip: string,
+): Promise<{ line: [number, number][]; distances: number[] | null } | null> {
+  const has = (name: string) => context.tables.some((table) => table.name === name);
+  if (!has("trips") || !has("shapes")) return null;
+  const trips = await context.source.query("trips", [{ column: "trip_id", op: "eq", value: trip }], 1, 1).catch(() => null);
+  const shapeId = trips?.rows[0]?.[trips.columns.indexOf("shape_id")] ?? "";
+  if (!shapeId) return null;
+
+  // In pages: a server answers at most 500 rows at a time.
+  const size = 500;
+  const points: { sequence: number; at: [number, number]; distance: number | null }[] = [];
+  for (let page = 1; page <= SHAPE_POINT_LIMIT / size; page += 1) {
+    const read = await context.source.query("shapes", [{ column: "shape_id", op: "eq", value: shapeId }], page, size).catch(() => null);
+    if (!read) return null;
+    const at = (column: string) => read.columns.indexOf(column);
+    for (const row of read.rows) {
+      const lat = number(row[at("shape_pt_lat")]);
+      const lon = number(row[at("shape_pt_lon")]);
+      const sequence = number(row[at("shape_pt_sequence")]);
+      if (lat !== null && lon !== null && sequence !== null) points.push({ sequence, at: [lon, lat], distance: number(row[at("shape_dist_traveled")]) });
+    }
+    if (read.rows.length < size) break;
+  }
+  if (points.length < 2) return null;
+  points.sort((a, b) => a.sequence - b.sequence);
+  const distances = points.map((point) => point.distance);
+  const usable = distances.every((value, i) => value !== null && (i === 0 || value >= distances[i - 1]!));
+  return { line: points.map((point) => point.at), distances: usable ? (distances as number[]) : null };
+}
+
+/**
+ * The way trip `trip` goes from stop `from` to stop `to`: along its shape
+ * when it has one, else through its stops, the path gtfs-validator adds up.
+ */
+async function measureAlong(context: ActionContext, work: MapWork, trip: string, from: string, to: string): Promise<void> {
+  const calls = await tripCalls(context, trip);
+  const first = calls.findIndex((call) => call.stop === from);
+  const last = calls.findIndex((call, i) => i > first && call.stop === to);
+  if (first < 0 || last < 0) {
+    work.notes.push(`Trip ${trip} does not call at both stops in this order, so the way between them cannot be drawn.`);
+    return;
+  }
+  const upTo = calls.slice(0, last + 1);
+  const positions = await stopPositions(context.source, upTo.map((call) => call.stop));
+  const placed = upTo.map((call) => ({ at: positions.get(call.stop) ?? null, distance: call.distance ?? null }));
+
+  const label = (coordinates: [number, number][], text: string) => {
+    work.features.push({ type: "Feature", properties: { tone: "leg" }, geometry: { type: "LineString", coordinates } } as GeoFeature);
+    work.labels.push({ at: coordinates[Math.floor(coordinates.length / 2)], text, tone: "leg" });
+  };
+
+  const shape = await tripShape(context, trip);
+  const route = shape ? alongShape(shape.line, shape.distances, placed, first, last) : null;
+  if (route && route.coordinates.length >= 2) {
+    label(route.coordinates, `${formatDistance(route.metres)} along the route`);
+    return;
+  }
+  if (shape) work.notes.push("The stops could not be placed on the trip's shape, so the way is drawn through the stops instead.");
+  const through = placed.slice(first, last + 1).flatMap((call) => (call.at ? [call.at] : []));
+  if (through.length >= 2) label(through, `${formatDistance(lengthMetres(through))} through the stops`);
+}
+
 /** Lines and labels for the legs: each leg's speed at its middle, over the limit or on the focused leg in the warning colour. */
 function drawLegs(
   work: MapWork,
@@ -439,6 +513,11 @@ async function mapAction(action: ResolvedAction, context: ActionContext, work: M
       work.notes.push("One end of the distance has no position in this feed, so it cannot be drawn.");
       return;
     }
+    const trip = asText(args.trip);
+    const ends = args as { from?: { stop?: unknown }; to?: { stop?: unknown } };
+    if (trip && ends.from?.stop !== undefined && ends.to?.stop !== undefined) {
+      await measureAlong(context, work, trip, asText(ends.from.stop), asText(ends.to.stop));
+    }
     const metres = distanceMetres(from.at, to.at);
     const threshold = Number(args.threshold);
     const over = Number.isFinite(threshold) && threshold > 0 && metres > threshold;
@@ -450,7 +529,11 @@ async function mapAction(action: ResolvedAction, context: ActionContext, work: M
     const middle: [number, number] = [(from.at[0] + to.at[0]) / 2, (from.at[1] + to.at[1]) / 2];
     work.labels.push({
       at: middle,
-      text: over ? `${formatDistance(metres)} (limit ${formatDistance(threshold)})` : formatDistance(metres),
+      text: over
+        ? `${formatDistance(metres)} (limit ${formatDistance(threshold)})`
+        : trip
+          ? `${formatDistance(metres)} direct`
+          : formatDistance(metres),
       tone,
     });
     return;
