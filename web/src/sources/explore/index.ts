@@ -73,6 +73,7 @@ const FEATURES: [string, string, string[]][] = [
   ["Pathways", "Walking connections inside stations.", ["pathways", "levels"]],
   ["Flex", "On-demand zones and booking rules.", ["locations", "booking_rules", "location_groups"]],
   ["Translations", "Names and descriptions in more than one language.", ["translations"]],
+  ["Licenses", "The terms the feed, or some of its files, may be used under.", ["licenses"]],
   [
     "Accessibility",
     "Whether a stop can be boarded and a trip ridden in a wheelchair.",

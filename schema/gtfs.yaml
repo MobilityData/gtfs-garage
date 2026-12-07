@@ -9,14 +9,14 @@
 #
 # GTFS described in LinkML.
 #
-# One class per CSV file: 31 files, 218 fields. GTFS's facts are carried by
+# One class per CSV file: 32 files, 221 fields. GTFS's facts are carried by
 # LinkML's own constructs wherever LinkML has one:
 #
 #   field type       -> `types` + `range`. The type's name is the identifier the
 #                       generated document and its consumers key on.
 #   enumerations     -> `enums` + `permissible_values`
 #   primary keys     -> `identifier`, or `unique_keys` where GTFS keys a file
-#                       on more than one column (12 of the 31 files)
+#                       on more than one column (12 of the 32 files)
 #   foreign keys     -> `range` pointing at the referenced class
 #   required fields  -> `required`
 #   conditional      -> `rules`, whose description states the condition
@@ -102,6 +102,9 @@ types:
   LANGUAGE_CODE:
     typeof: string
     description: 'An IETF BCP 47 language code.'
+  SPDX_ID:
+    typeof: string
+    description: 'An SPDX license identifier, which communicates license information in a simple and machine-readable manner. Valid values are in the SPDX License List (https://spdx.org/licenses/).'
   CURRENCY_CODE:
     typeof: string
     pattern: ^[A-Z]{3}$
@@ -547,6 +550,10 @@ classes:
               file: translations
       attributions:
         range: attributions
+        multivalued: true
+        inlined_as_list: true
+      licenses:
+        range: licenses
         multivalued: true
         inlined_as_list: true
       locations_geojson:
@@ -1053,6 +1060,45 @@ classes:
         required: true
       level_name:
         range: TEXT
+  licenses:
+    description: The licenses.txt file.
+    attributes:
+      licensed_table_name:
+        range: TEXT
+        identifier: true
+      license_spdx_id:
+        range: SPDX_ID
+      custom_license_url:
+        range: URL
+    rules:
+    - title: spdx_id_required_without_custom_license_url
+      description: Required if custom_license_url is empty. Forbidden otherwise.
+      preconditions:
+        slot_conditions:
+          custom_license_url:
+            value_presence: ABSENT
+      postconditions:
+        slot_conditions:
+          license_spdx_id:
+            value_presence: PRESENT
+      elseconditions:
+        slot_conditions:
+          license_spdx_id:
+            value_presence: ABSENT
+    - title: custom_license_url_required_without_spdx_id
+      description: Required if license_spdx_id is empty. Forbidden otherwise.
+      preconditions:
+        slot_conditions:
+          license_spdx_id:
+            value_presence: ABSENT
+      postconditions:
+        slot_conditions:
+          custom_license_url:
+            value_presence: PRESENT
+      elseconditions:
+        slot_conditions:
+          custom_license_url:
+            value_presence: ABSENT
   location_group_stops:
     description: The location_group_stops.txt file.
     attributes:

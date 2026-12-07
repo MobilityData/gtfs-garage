@@ -46,6 +46,9 @@
     "PHONE_NUMBER": {
       "description": "A phone number."
     },
+    "SPDX_ID": {
+      "description": "An SPDX license identifier, which communicates license information in a simple and machine-readable manner. Valid values are in the SPDX License List (https://spdx.org/licenses/)."
+    },
     "TEXT": {
       "description": "A string of UTF-8 characters, which is aimed to be displayed and which must therefore be human readable."
     },
@@ -799,6 +802,27 @@
         },
         "level_name": {
           "type": "TEXT"
+        }
+      }
+    },
+    "licenses": {
+      "presence": "optional",
+      "fields": {
+        "licensed_table_name": {
+          "type": "TEXT",
+          "primaryKey": true
+        },
+        "license_spdx_id": {
+          "type": "SPDX_ID",
+          "required": "conditional",
+          "condition": "Required if custom_license_url is empty. Forbidden otherwise.",
+          "conditionScope": "row"
+        },
+        "custom_license_url": {
+          "type": "URL",
+          "required": "conditional",
+          "condition": "Required if license_spdx_id is empty. Forbidden otherwise.",
+          "conditionScope": "row"
         }
       }
     },

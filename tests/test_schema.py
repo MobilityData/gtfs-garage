@@ -110,6 +110,19 @@ class TestAgreementWithTheSpecification:
         assert TABLES["stop_times"]["start_pickup_drop_off_window"]["required"] == "conditional"
         assert "required" not in TABLES["stops"]["zone_id"]
 
+    def test_licenses_requires_exactly_one_identifier(self):
+        # GTFS calls both Conditionally Forbidden: each is required when the
+        # other is empty and forbidden when it is not.
+        licenses = TABLES["licenses"]
+        assert licenses["licensed_table_name"]["primaryKey"] is True
+        assert "required" not in licenses["licensed_table_name"]
+        assert licenses["license_spdx_id"]["type"] == "SPDX_ID"
+        assert licenses["custom_license_url"]["type"] == "URL"
+        for field in ("license_spdx_id", "custom_license_url"):
+            assert licenses[field]["required"] == "conditional"
+            assert licenses[field]["conditionScope"] == "row"
+            assert licenses[field]["condition"].endswith("Forbidden otherwise.")
+
     def test_service_id_keeps_its_link(self):
         # A service may be defined in calendar.txt or calendar_dates.txt. It is
         # linked to calendar.txt so the viewer offers somewhere to follow.
@@ -568,13 +581,13 @@ def test_every_published_pattern_is_safe_to_compile_and_run():
 def test_the_feed_holds_every_file_and_nothing_else():
     """The containment rewrite's guard.
 
-    Adding a Feed that inlines all 31 files made every class contained, which
+    Adding a Feed that inlines all 32 files made every class contained, which
     would have deleted every table from the viewer. The rule that separates
     "the feed holds its files" from "a structure holds its parts" is easy to
     break silently, so the table set is pinned.
     """
     tables = set(load_schema()["tables"])
-    assert len(tables) == 32
+    assert len(tables) == 33
     # The four that describe locations.geojson's structure, and the feed itself,
     # are not files of rows.
     types_and_structures = {"Feed", "LocationsGeoJson", "Feature", "FeatureProperties", "Geometry"}
