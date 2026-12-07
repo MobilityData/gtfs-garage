@@ -20,8 +20,9 @@
 #   build/desktop/release/GTFS-Garage-<version>-<os>-<arch>.<dmg|zip|tar.gz>
 #
 # On macOS the app is signed when APPLE_SIGNING_IDENTITY names a Developer ID
-# in the keychain, and the disk image is notarized when APPLE_API_KEY_PATH,
-# APPLE_API_KEY_ID and APPLE_API_ISSUER are set too. Without them it is unsigned.
+# in the keychain, and the disk image is notarized when APPLE_ID, APPLE_TEAM_ID
+# and APPLE_APP_PASSWORD (an app-specific password) are set too. Without them it
+# is unsigned. See docs/MACOS_SIGNING.md.
 #
 # The environment lives in .venv-desktop, apart from .venv, so PyInstaller and
 # the Linux Qt wheels stay out of the everyday development environment.
@@ -125,11 +126,20 @@ case "$os" in
         hdiutil create -quiet -volname "GTFS Garage" -srcfolder "$staging" -ov -format UDZO "$out"
         if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
             codesign --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$out"
-            if [ -n "${APPLE_API_KEY_PATH:-}" ] && [ -n "${APPLE_API_KEY_ID:-}" ] && [ -n "${APPLE_API_ISSUER:-}" ]; then
-                step "Notarizing"
-                xcrun notarytool submit "$out" --wait \
-                    --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER"
+            if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ]; then
+                step "Notarizing (this can take several minutes)"
+                result=$(xcrun notarytool submit "$out" --wait --output-format json \
+                    --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD") || true
+                status=$(printf '%s' "$result" | plutil -extract status raw -o - - 2>/dev/null || true)
+                if [ "$status" != "Accepted" ]; then
+                    id=$(printf '%s' "$result" | plutil -extract id raw -o - - 2>/dev/null || true)
+                    [ -n "$id" ] && xcrun notarytool log "$id" \
+                        --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" >&2 || true
+                    die "notarization ended with status '${status:-unknown}'"
+                fi
                 xcrun stapler staple "$out"
+            else
+                step "Signed but not notarized: APPLE_ID, APPLE_TEAM_ID or APPLE_APP_PASSWORD is missing"
             fi
         fi
         ;;

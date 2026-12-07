@@ -49,10 +49,8 @@ The app is `src/gtfs_garage/desktop/`; packaging is `packaging/desktop/`. After
 editing `packaging/desktop/icon/gtfs-garage.svg`, run
 `scripts/build-desktop-icons.sh`.
 
-macOS builds are signed and notarized when these repository secrets exist:
-`APPLE_CERTIFICATE_P12` (base64 Developer ID certificate),
-`APPLE_CERTIFICATE_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID` and
-`APPLE_API_ISSUER`. Without them the build is unsigned.
+CI signs and notarizes macOS builds with the organization's Developer ID; see
+[docs/MACOS_SIGNING.md](docs/MACOS_SIGNING.md).
 
 ## Conventions
 
