@@ -163,6 +163,13 @@ export function renderTours(data: ToursData, context: ScreenContext): HTMLElemen
         });
         edit.disabled = !quality?.edit;
         edit.addEventListener("click", () => quality?.edit?.(code, 0, "demo"));
+        const demo = data.demos.find((entry) => entry.available && entry.notices[code]);
+        const play = node("button", {
+          title: demo ? `Play this notice's tour on ${demo.title}` : "No demo feed raises this notice, so there is no sample to play it on",
+          text: "Play",
+        });
+        play.disabled = !quality?.play || !demo;
+        play.addEventListener("click", () => demo && quality?.play?.(code, demo.id));
         return node("tr", {}, [
           node("td", {}, [node("span", { class: `pill ${SEVERITY_CLASS[notice.severity] ?? "info"}`, text: notice.severity })]),
           node("td", {}, [
@@ -172,7 +179,7 @@ export function renderTours(data: ToursData, context: ScreenContext): HTMLElemen
           ]),
           node("td", {}, [node("span", { class: `quality-origin quality-origin-${from}`, text: ORIGIN_LABEL[from] })]),
           node("td", {}, [demoChips(code, data.demos)]),
-          node("td", {}, [edit]),
+          node("td", {}, [node("div", { class: "quality-buttons" }, [play, edit])]),
         ]);
       }),
     );

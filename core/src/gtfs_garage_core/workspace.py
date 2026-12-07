@@ -279,9 +279,10 @@ class Workspace:
         """The most recently loaded feed that can actually be reopened.
 
         What `--reopen` with no id means. A slot with no Parquet is skipped
-        rather than returned and then refused.
+        rather than returned and then refused, and so is a demo feed, which was
+        opened to try a tour rather than by the reader.
         """
-        return next((entry for entry in self.entries() if entry.reloadable), None)
+        return next((entry for entry in self.entries() if entry.reloadable and entry.kind != DEMO_KIND), None)
 
     # --------------------------------------------------------------- startup
 

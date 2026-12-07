@@ -109,12 +109,21 @@ def test_opening_demos_never_evicts_your_own_feed(client: TestClient, feed_dir: 
     _own_feed(client, feed_dir, tmp_path, "later")
     feeds = {feed["id"]: feed for feed in _feeds(client)}
     assert mine in feeds
-    assert sum(feed["kind"] == "demo" for feed in feeds.values()) == 5
+    entries = client.app.state.workspace.entries()
+    assert sum(entry.kind == "demo" for entry in entries) == 5
+
+
+def test_demos_stay_out_of_your_feed_history(client: TestClient, feed_dir: Path, tmp_path: Path):
+    mine = _own_feed(client, feed_dir, tmp_path, "mine")
+    assert client.get("/demos/main/api/tables").status_code == 200
+    assert [feed["id"] for feed in _feeds(client)] == [mine]
+    # The demo was opened last, but reopening "the latest" means the reader's own feed.
+    assert client.app.state.workspace.latest().id == mine
 
 
 def test_a_demo_open_beside_your_feed_cannot_be_deleted(client: TestClient):
     assert client.get("/demos/main/api/tables").status_code == 200
-    slot = next(feed["id"] for feed in _feeds(client) if feed["kind"] == "demo")
+    slot = next(entry.id for entry in client.app.state.workspace.entries() if entry.kind == "demo")
     assert client.delete(f"/api/workspace/feeds/{slot}").status_code == 409
 
 

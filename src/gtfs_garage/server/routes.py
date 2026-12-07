@@ -36,6 +36,7 @@ from gtfs_garage_core.queries import (
     table_summaries,
 )
 from gtfs_garage_core.service import NoCalendarError, calendar_summary
+from gtfs_garage_core.workspace import DEMO_KIND
 from gtfs_garage_gen.models.calendar_response import CalendarResponse
 from gtfs_garage_gen.models.config_response import ConfigResponse
 from gtfs_garage_gen.models.demo import Demo
@@ -186,6 +187,8 @@ def _workspace_payload(registry: FeedRegistry) -> dict[str, Any]:
                 "startup": entry.id == startup,
             }
             for entry in workspace.entries()
+            # Demo feeds are opened to try tours, not by the reader: not part of their history.
+            if entry.kind != DEMO_KIND
         ],
     }
 

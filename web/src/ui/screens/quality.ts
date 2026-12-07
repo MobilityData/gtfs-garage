@@ -41,6 +41,8 @@ export interface QualityContext {
    * is no editor.
    */
   edit?(code: string, sample: number, prefer?: "report" | "demo"): void;
+  /** Play a notice's tour on a demo feed that raises it, without opening the editor. Only where tours are written. */
+  play?(code: string, demoId: string): void;
 }
 
 const SEVERITIES = ["ERROR", "WARNING", "INFO", "SYSTEM_ERROR"] as const;

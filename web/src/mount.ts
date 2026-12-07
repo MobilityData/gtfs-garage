@@ -573,8 +573,20 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
     tourSession.draw();
     const params = studioLink ?? new URLSearchParams();
     const code = params.get("notice");
-    if (code) await editTour(code, Number(params.get("sample")) || 0, params.get("from") === "report" ? "report" : "demo");
+    const playOn = params.get("play");
+    if (code && playOn) await playTour(code, playOn);
+    else if (code) await editTour(code, Number(params.get("sample")) || 0, params.get("from") === "report" ? "report" : "demo");
     else navigator.showScreen("tours");
+  };
+
+  /** Back to Tours, where a tour played from the list was started. */
+  const toursView = { table: "", filters: [], page: 1, screen: "tours" } as const;
+
+  /** Play a tour on a demo feed, in the studio, with no editor open. */
+  const playTour = async (code: string, demoId: string): Promise<void> => {
+    await readFeed(demoId);
+    tourSession.begin("play", code, tourSession.session?.returnTo ?? { ...toursView, filters: [] });
+    await assistant?.start(code, 0);
   };
 
   /** In the viewer, "Edit tour" opens the studio in a tab of its own, with this tab's report for the notice. */
@@ -747,6 +759,12 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
     origin: (code) => guideLibrary.origin(code),
     edit: editTours
       ? (code, sample, prefer) => (studio ? void editTour(code, sample, prefer ?? "demo") : openStudio(code, sample, prefer ?? "report"))
+      : undefined,
+    play: editTours
+      ? (code, demoId) =>
+          studio
+            ? void playTour(code, demoId)
+            : void window.open(`/studio?${new URLSearchParams({ notice: code, play: demoId })}`, "gtfs-garage-studio")
       : undefined,
   };
 
