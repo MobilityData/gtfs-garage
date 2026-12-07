@@ -1,0 +1,205 @@
+#
+#   MobilityData 2026
+#
+#  Licensed under the Apache License, Version 2.0 (the "License");
+#  you may not use this file except in compliance with the License.
+#   You may obtain a copy of the License at
+#
+#        http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+"""The desktop app: the same server as `gtfs-garage`, shown in a native window.
+
+pywebview is imported only inside `main`, so the rest of this module - and the
+self-test the packaged app runs in CI - works without it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+from importlib import resources
+from pathlib import Path
+
+import uvicorn
+
+from gtfs_garage import __version__
+from gtfs_garage.desktop import updates
+from gtfs_garage.server.app import create_app, frontend_is_built
+
+HOST = "127.0.0.1"
+STARTUP_TIMEOUT_S = 30
+TITLE = "GTFS Garage"
+
+
+def free_port() -> int:
+    # A fixed port would collide with a second copy of the app or a CLI run on 8811.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind((HOST, 0))
+        return sock.getsockname()[1]
+
+
+def start_server(feed: str | None, workdir: str | None = None) -> tuple[uvicorn.Server, threading.Thread, str]:
+    app = create_app(feed, workdir=workdir)
+    port = free_port()
+    server = uvicorn.Server(uvicorn.Config(app, host=HOST, port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + STARTUP_TIMEOUT_S
+    while not server.started:
+        if not thread.is_alive() or time.monotonic() > deadline:
+            raise RuntimeError("the local server did not start")
+        time.sleep(0.05)
+    return server, thread, f"http://{HOST}:{port}"
+
+
+def stop_server(server: uvicorn.Server, thread: threading.Thread) -> None:
+    # Let uvicorn run its shutdown so the workspace is released.
+    server.should_exit = True
+    thread.join(timeout=10)
+
+
+def credits_html() -> str:
+    return resources.files("gtfs_garage.desktop").joinpath("credits.html").read_text(encoding="utf-8")
+
+
+def self_test(feed: str) -> int:
+    """Serve `feed` from this build and check the interface and the data answer,
+    without opening a window. CI runs this against every packaged app."""
+    failures = []
+    if not frontend_is_built():
+        failures.append("the interface is missing from this build")
+    with tempfile.TemporaryDirectory(prefix="gtfs-garage-self-test-") as workdir:
+        server, thread, url = start_server(feed, workdir=workdir)
+        try:
+            page = urllib.request.urlopen(url + "/", timeout=30).read().decode("utf-8")
+            if "<title>GTFS Garage</title>" not in page:
+                failures.append("the interface page did not load")
+            tables = json.loads(urllib.request.urlopen(url + "/api/tables", timeout=60).read())
+            if not tables.get("tables"):
+                failures.append("the feed loaded with no tables")
+            stops = urllib.request.urlopen(url + "/api/geojson/stops", timeout=60).read()
+            if b'"Feature"' not in stops:
+                failures.append("the map data had no stops")
+            if "Maintained with" not in credits_html():
+                failures.append("the About text is missing from this build")
+        finally:
+            stop_server(server, thread)
+    for failure in failures:
+        print(f"self-test: {failure}", file=sys.stderr)
+    if not failures:
+        print(f"self-test: GTFS Garage {__version__} served {feed}")
+    return 1 if failures else 0
+
+
+def downloads_folder() -> Path:
+    folder = Path.home() / "Downloads"
+    return folder if folder.is_dir() else Path(tempfile.gettempdir())
+
+
+def reveal(path: Path) -> None:
+    """Hand a downloaded release to the system: macOS mounts the disk image,
+    Windows and Linux open the folder it was saved to."""
+    if sys.platform == "darwin":
+        subprocess.run(["open", str(path)], check=False)
+    elif sys.platform.startswith("win"):
+        os.startfile(path.parent)  # type: ignore[attr-defined]
+    else:
+        subprocess.run(["xdg-open", str(path.parent)], check=False)
+
+
+INSTALL_STEPS = {
+    "darwin": "Drag GTFS Garage to Applications to replace this version, then open it again.",
+    "win32": "Quit GTFS Garage, extract the zip over the folder it runs from, then open it again.",
+    "linux": "Quit GTFS Garage, extract the archive over the folder it runs from, then open it again.",
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="gtfs-garage-desktop", description="GTFS Garage in its own window.")
+    parser.add_argument("feed", nargs="?", help="GTFS zip file or extracted folder to open.")
+    parser.add_argument("--self-test", metavar="FEED", help="serve FEED without a window, check it and exit")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    # Older macOS passes a -psn_ argument to apps opened from Finder.
+    args, _ = parser.parse_known_args(argv)
+
+    if args.self_test:
+        return self_test(args.self_test)
+
+    import webview
+    from webview.menu import Menu, MenuAction, MenuSeparator
+
+    server, thread, url = start_server(args.feed)
+    window = webview.create_window(f"{TITLE} {__version__}", url, width=1400, height=900, min_size=(900, 600))
+
+    def alert(message: str) -> None:
+        window.evaluate_js(f"alert({json.dumps(message)})")
+
+    def check_for_updates() -> None:
+        # Off the main thread: the check and the download are network calls.
+        def run() -> None:
+            try:
+                update = updates.check(__version__)
+                if update is None:
+                    alert(f"GTFS Garage {__version__} is the latest version.")
+                    return
+                accepted = window.create_confirmation_dialog(
+                    "Update available",
+                    f"GTFS Garage {update.version} is available (you have {__version__}). Download and install it now?",
+                )
+                if not accepted:
+                    return
+                saved = updates.download(update, downloads_folder())
+                reveal(saved)
+                platform_key = "win32" if sys.platform.startswith("win") else sys.platform
+                alert(
+                    f"Saved {saved.name} to {saved.parent}. {INSTALL_STEPS.get(platform_key, INSTALL_STEPS['linux'])}"
+                )
+            except updates.UpdateError as exc:
+                alert(str(exc))
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def show_about() -> None:
+        page = f"<h3 style='font-family:sans-serif;text-align:center'>{TITLE} {__version__}</h3>" + credits_html()
+        webview.create_window(f"About {TITLE}", html=page, width=420, height=260, resizable=False)
+
+    if sys.platform == "darwin":
+        # macOS has its own About panel, which shows credits.html from the app's
+        # Resources; items under the '__app__' title join that application menu.
+        menu = [Menu("__app__", [MenuAction("Check for Updates…", check_for_updates)])]
+    else:
+        menu = [
+            Menu(
+                "Help",
+                [
+                    MenuAction("Check for Updates…", check_for_updates),
+                    MenuSeparator(),
+                    MenuAction(f"About {TITLE}", show_about),
+                ],
+            )
+        ]
+
+    icon = resources.files("gtfs_garage.desktop").joinpath("gtfs-garage.png")
+    try:
+        webview.start(menu=menu, icon=str(icon))
+    finally:
+        stop_server(server, thread)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

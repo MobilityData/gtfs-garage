@@ -1,0 +1,148 @@
+#!/bin/bash
+
+#
+# Builds the desktop app for the computer it runs on, the same way CI does: the
+# interface, a Python environment with the package and its 'desktop' extra, the
+# PyInstaller bundle, the release file, and a self-test of the packaged app.
+# CI runs this script on macOS, Windows and Linux, so a local run is the way to
+# try a change to the app before pushing it.
+#
+# Usage:
+#   package-desktop.sh [options]
+#
+# Options:
+#   --skip-frontend   : Use the interface already in src/gtfs_garage/web. (optional)
+#   --no-self-test    : Do not run the packaged app's self-test. (optional)
+#   --open            : Open the built app when done (macOS only). (optional)
+#   --help            : Display this help content.
+#
+# Output:
+#   build/desktop/release/GTFS-Garage-<version>-<os>-<arch>.<dmg|zip|tar.gz>
+#
+# On macOS the app is signed when APPLE_SIGNING_IDENTITY names a Developer ID
+# in the keychain, and the disk image is notarized when APPLE_API_KEY_PATH,
+# APPLE_API_KEY_ID and APPLE_API_ISSUER are set too. Without them it is unsigned.
+#
+# The environment lives in .venv-desktop, apart from .venv, so PyInstaller and
+# the Linux Qt wheels stay out of the everyday development environment.
+#
+
+set -euo pipefail
+
+REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd -P)"
+cd "$REPO_ROOT"
+
+YELLOW='\033[1;33m'
+RED='\033[0;31m'
+NC='\033[0m'
+step() { printf "${YELLOW}==>${NC} %s\n" "$1" >&2; }
+die() { printf "${RED}error:${NC} %s\n" "$1" >&2; exit 1; }
+
+skip_frontend=false
+self_test=true
+open_app=false
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --skip-frontend) skip_frontend=true ;;
+        --no-self-test) self_test=false ;;
+        --open) open_app=true ;;
+        --help) sed -n '3,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) die "unknown option: $1 (see --help)" ;;
+    esac
+    shift
+done
+
+case "$(uname -s)" in
+    Darwin) os=macos ;;
+    MINGW* | MSYS* | CYGWIN*) os=windows ;;
+    *) os=linux ;;
+esac
+
+VENV="$REPO_ROOT/.venv-desktop"
+BUILD="$REPO_ROOT/build/desktop"
+RELEASE="$BUILD/release"
+
+if [ "$skip_frontend" = false ]; then
+    command -v yarn >/dev/null 2>&1 || die "yarn is required to build the interface"
+    step "Building the interface"
+    (cd web && yarn install --frozen-lockfile && yarn build) >&2
+fi
+[ -f src/gtfs_garage/web/index.html ] || die "the interface is not built; run without --skip-frontend"
+
+if [ ! -d "$VENV" ]; then
+    step "Creating .venv-desktop"
+    python3 -m venv "$VENV" 2>/dev/null || python -m venv "$VENV" || die "could not create $VENV"
+fi
+if [ "$os" = windows ]; then PY="$VENV/Scripts/python.exe"; else PY="$VENV/bin/python"; fi
+
+# Installed, not editable, so the bundle gets exactly the files the wheel ships.
+# The core comes from core/ in the same command, so the exact version
+# gtfs-garage pins is met from this checkout rather than looked up on PyPI.
+step "Installing the package with its 'desktop' dependencies"
+"$PY" -m pip install --quiet --upgrade pip
+"$PY" -m pip install --quiet --force-reinstall --no-deps ./core .
+"$PY" -m pip install --quiet ./core ".[desktop]"
+
+step "Packaging with PyInstaller"
+rm -rf "$BUILD/dist"
+"$PY" -m PyInstaller --noconfirm --log-level WARN \
+    --distpath "$BUILD/dist" --workpath "$BUILD/work" packaging/desktop/gtfs-garage.spec
+
+case "$os" in
+    macos) app="$BUILD/dist/GTFS Garage.app"; binary="$app/Contents/MacOS/GTFS Garage" ;;
+    windows) app="$BUILD/dist/GTFS Garage"; binary="$app/GTFS Garage.exe" ;;
+    linux) app="$BUILD/dist/gtfs-garage"; binary="$app/gtfs-garage" ;;
+esac
+[ -x "$binary" ] || [ -f "$binary" ] || die "PyInstaller did not produce $binary"
+
+# Signed before the self-test, so the test runs the app as users will get it.
+if [ "$os" = macos ] && [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+    step "Signing with $APPLE_SIGNING_IDENTITY"
+    codesign --force --deep --timestamp --options runtime \
+        --entitlements packaging/desktop/entitlements.plist --sign "$APPLE_SIGNING_IDENTITY" "$app"
+    codesign --verify --deep --strict "$app"
+fi
+
+if [ "$self_test" = true ]; then
+    step "Self-testing the packaged app"
+    "$binary" --self-test "$REPO_ROOT/tests/data/mini-gtfs" || die "the packaged app failed its self-test"
+fi
+
+# The updater picks its download by this suffix, so both come from one place.
+version=$("$PY" -c "import gtfs_garage; print(gtfs_garage.__version__)")
+suffix=$("$PY" -c "from gtfs_garage.desktop.updates import asset_suffix; print(asset_suffix())")
+out="$RELEASE/GTFS-Garage-$version-$suffix"
+rm -rf "$RELEASE"
+mkdir -p "$RELEASE"
+
+step "Writing $(basename "$out")"
+case "$os" in
+    macos)
+        staging="$BUILD/dmg"
+        rm -rf "$staging" && mkdir -p "$staging"
+        cp -R "$app" "$staging/"
+        ln -s /Applications "$staging/Applications"
+        hdiutil create -quiet -volname "GTFS Garage" -srcfolder "$staging" -ov -format UDZO "$out"
+        if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            codesign --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$out"
+            if [ -n "${APPLE_API_KEY_PATH:-}" ] && [ -n "${APPLE_API_KEY_ID:-}" ] && [ -n "${APPLE_API_ISSUER:-}" ]; then
+                step "Notarizing"
+                xcrun notarytool submit "$out" --wait \
+                    --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER"
+                xcrun stapler staple "$out"
+            fi
+        fi
+        ;;
+    windows)
+        "$PY" -c "import shutil, sys; shutil.make_archive(sys.argv[1], 'zip', sys.argv[2], 'GTFS Garage')" \
+            "${out%.zip}" "$BUILD/dist"
+        ;;
+    linux)
+        tar -czf "$out" -C "$BUILD/dist" gtfs-garage
+        ;;
+esac
+
+echo "$out"
+if [ "$open_app" = true ] && [ "$os" = macos ]; then
+    open "$app"
+fi
