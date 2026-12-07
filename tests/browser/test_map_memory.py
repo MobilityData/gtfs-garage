@@ -128,6 +128,11 @@ def heap_mb(page) -> int:
 def baseline_then_draw(page) -> int:
     """Weigh the tab without the map, then draw it and return what it added."""
     page.wait_for_selector('[data-el="sidebar"] .table-tab')
+    # The app lands on Explore's overview, which has no place for the map and
+    # so no button to show it; Files does.
+    if page.is_visible('[data-el="mode-files"]'):
+        page.click('[data-el="mode-files"]')
+    page.wait_for_selector('[data-el="toggle-map-btn"]', state="visible")
     page.wait_for_timeout(1500)
     before = heap_mb(page)
 
