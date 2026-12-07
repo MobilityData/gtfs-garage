@@ -6,7 +6,7 @@ name: Desktop app
 # reviewers can try them; release.yml calls this to attach them to a release.
 #
 # The macOS app is signed and notarized only for a release, or a manual run
-# with "sign" ticked to try signing on a branch (docs/MACOS_SIGNING.md).
+# with "sign" ticked to try signing on a branch.
 # Pull request builds are unsigned.
 on:
   pull_request:
@@ -75,7 +75,7 @@ jobs:
           sudo apt-get install -yq libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libnss3 libasound2
 
       # The Developer ID certificate and notarization login are organization
-      # secrets shared with gtfs-validator; see docs/MACOS_SIGNING.md.
+      # secrets shared with gtfs-validator.
       - name: Import the signing certificate
         if: runner.os == 'macOS' && inputs.sign
         env:

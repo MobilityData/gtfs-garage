@@ -22,7 +22,7 @@
 # On macOS the app is signed when APPLE_SIGNING_IDENTITY names a Developer ID
 # in the keychain, and the disk image is notarized when APPLE_ID, APPLE_TEAM_ID
 # and APPLE_APP_PASSWORD (an app-specific password) are set too. Without them it
-# is unsigned. See docs/MACOS_SIGNING.md.
+# is unsigned.
 #
 # The environment lives in .venv-desktop, apart from .venv, so PyInstaller and
 # the Linux Qt wheels stay out of the everyday development environment.
