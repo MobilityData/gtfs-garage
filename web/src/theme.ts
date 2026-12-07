@@ -33,6 +33,18 @@ export interface ThemeTokens {
   /** Behind a modal dialog. */
   overlay: string;
   shadowColor: string;
+  /** Notice severities in the Quality section: text, and the pill behind it. */
+  sevErr: string;
+  sevErrBg: string;
+  sevWarn: string;
+  sevWarnBg: string;
+  sevInfo: string;
+  sevInfoBg: string;
+  /** What a Quality tour points at: the ring, marked rows, and the tour card's edge. */
+  mark: string;
+  markBg: string;
+  /** Text on a `mark` background. */
+  markContrast: string;
   /** Buttons, inputs and chips. */
   radius: string;
   /** Panels and cards. */

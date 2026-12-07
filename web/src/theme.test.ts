@@ -31,7 +31,8 @@ describe("tokenProperty", () => {
     const tokens: Array<keyof ThemeTokens> = [
       "bg", "panel", "border", "text", "muted", "accent", "accentHover", "accentContrast",
       "accentBg", "chipBg", "hoverBg", "success", "warning", "error", "overlay",
-      "shadowColor", "radius", "radiusLg", "font",
+      "shadowColor", "sevErr", "sevErrBg", "sevWarn", "sevWarnBg", "sevInfo", "sevInfoBg",
+      "mark", "markBg", "markContrast", "radius", "radiusLg", "font",
     ];
     for (const token of tokens) expect(css).toContain(`${tokenProperty(token)}:`);
   });

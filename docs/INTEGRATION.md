@@ -97,6 +97,31 @@ Both `mount` and `<GtfsGarage>` take the same options.
 | `basemap` | the server's setting | A preset (`openfreemap`, `esri`, `osm`, `carto`, `none`), a raster tile template, or a vector style URL. |
 | `parts` | `{load: false, options: false}` | Which extra pieces to build. The feed-picker dialog and the options menu belong to the standalone application; an embedded viewer gets neither. |
 | `history` | `memoryHistory()` | Where Back goes. The default is a stack the viewer keeps to itself, so **your address bar is left alone**. Pass `browserHistory()` to make a view a shareable link, which only makes sense if the viewer owns the page. |
+| `quality` | off | The Quality section: `true`, or a `QualityOptions` object (below). Off, there is no Quality screen and no tours. See [QUALITY.md](QUALITY.md). |
+| `editTours` | false | Writing tours: the Tour Studio, "Edit tour" and the Tours screen. For the local application only, which saves tours to its workdir; leave it off when embedding. `studio: true` requires it. |
+
+`editTours` only hides the editor in the viewer. A gtfs-garage server that
+others can reach should also run with `--no-tour-editing` (or
+`GTFS_GARAGE_NO_TOUR_EDITING=1`), which refuses to save or remove tours and
+demos through its API.
+
+`QualityOptions`:
+
+| Option | Default | Effect |
+|---|---|---|
+| `tours` | true | Whether findings can be explained with a tour. False keeps the findings and their samples, without tours. |
+| `report` | none | The dataset's gtfs-validator report: parsed JSON, its text, or a function returning a promise of either. A function resolving to `null` means the dataset has no report. |
+| `upload` | true | Whether the reader can open a report file. With `false`, a dataset with no report shows "No validation report found for this dataset." |
+| `actions` | none | Handlers for `custom` actions in tours, by name. The only way a tour runs code, and only code you supplied. |
+
+```ts
+mount(root, {
+  quality: {
+    upload: false,
+    report: async () => (reportUrl ? (await fetch(reportUrl)).json() : null),
+  },
+});
+```
 
 `parts.options` builds the header's **Options** menu. It always holds the load
 report. It additionally holds the server's workdir — what is on disk, and the
@@ -172,8 +197,13 @@ when it changes.
 | `chipBg` | `--chip-bg` | Chips and empty calendar days |
 | `hoverBg` | `--hover-bg` | A table row under the pointer |
 | `success`, `warning`, `error` | `--success`, `--warning`, `--error` | Status text, such as how long a feed has left |
-| `overlay` | `--overlay` | Behind a modal dialog |
+| `overlay` | `--overlay` | Behind a modal dialog, and the dim around a Quality tour |
 | `shadowColor` | `--shadow-color` | Shadows of floating panels |
+| `sevErr`, `sevWarn`, `sevInfo` | `--sev-err`, `--sev-warn`, `--sev-info` | Notice severity text in the Quality section |
+| `sevErrBg`, `sevWarnBg`, `sevInfoBg` | `--sev-err-bg`, `--sev-warn-bg`, `--sev-info-bg` | The severity pills behind that text |
+| `mark` | `--mark` | What a tour points at: the ring, marked cells, the tour card's edge |
+| `markBg` | `--mark-bg` | A row a tour marks |
+| `markContrast` | `--mark-contrast` | Text on a `mark` background |
 | `radius` | `--radius` | Buttons, inputs and chips |
 | `radiusLg` | `--radius-lg` | Panels and cards |
 | `font` | `--font` | Every text |
