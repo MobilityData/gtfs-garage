@@ -16,7 +16,8 @@ from fastapi.staticfiles import StaticFiles
 from gtfs_garage import __version__
 from gtfs_garage_core.feed import GtfsLoadError
 from gtfs_garage_core.workspace import Workspace
-from gtfs_garage.server.routes import router
+from gtfs_garage.server.demo_feeds import DemoFeeds
+from gtfs_garage.server.routes import demo_router, router
 from gtfs_garage.server.state import FeedRegistry
 
 BUILD_COMMAND = "cd web && yarn install && yarn build"
@@ -93,6 +94,7 @@ WORKDIR_ENV_VAR = "GTFS_GARAGE_WORKDIR"
 WORKDIR_KEEP_ENV_VAR = "GTFS_GARAGE_WORKDIR_KEEP"
 REOPEN_ENV_VAR = "GTFS_GARAGE_REOPEN"
 NO_REOPEN_ENV_VAR = "GTFS_GARAGE_NO_REOPEN"
+QUALITY_ENV_VAR = "GTFS_GARAGE_QUALITY"
 
 REOPEN_LATEST = "latest"
 
@@ -105,6 +107,7 @@ def create_app(
     workdir_keep: int | None = None,
     reopen: str | None = None,
     open_startup: bool | None = None,
+    quality: bool | None = None,
 ) -> FastAPI:
     """Build an app, optionally with a feed already loaded.
 
@@ -128,6 +131,11 @@ def create_app(
     source: a slot id, or `"latest"` for the most recent that can be reopened.
     Ignored when `feed_path` names a feed, which is the more specific request.
 
+    `quality` turns on the Quality screen, the Tour Studio and saving or
+    removing tours and demos, which writes to the workdir. Off by default, so
+    only a local run that asks for it gets them. Falls back to
+    GTFS_GARAGE_QUALITY being set.
+
     `open_startup` is whether to honour the feed the workdir itself names as the
     one to open at startup - what the options menu sets. True by default, and
     only consulted when neither `feed_path` nor `reopen` said what to open.
@@ -143,20 +151,26 @@ def create_app(
         workdir_keep if workdir_keep is not None else _keep_from_env(),
     )
     registry = FeedRegistry(optimise=optimise, workspace=workspace)
+    demo_feeds = DemoFeeds(workspace, optimise=optimise)
     feed_path = feed_path or os.environ.get(FEED_ENV_VAR) or None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
         registry.close()  # release the DuckDB connection and any uploaded files
+        demo_feeds.close()
 
     app = FastAPI(title="GTFS Garage", version=__version__, lifespan=lifespan)
     # GeoJSON is repetitive text and compresses roughly sevenfold, which is the
     # difference between a large feed's map arriving and the tab dying.
     app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.state.feeds = registry
+    app.state.demo_feeds = demo_feeds
     app.state.workspace = workspace
     app.state.basemap = basemap or os.environ.get(BASEMAP_ENV_VAR) or DEFAULT_BASEMAP
+    if quality is None:
+        quality = bool(os.environ.get(QUALITY_ENV_VAR))
+    app.state.quality = quality
 
     reopen = reopen or os.environ.get(REOPEN_ENV_VAR) or None
     if open_startup is None:
@@ -173,6 +187,8 @@ def create_app(
         _open_startup_feed(registry, startup)
 
     app.include_router(router)
+    # Demo feeds answer the same reading API beside the server's own feed; see server/demo_feeds.py.
+    app.include_router(demo_router, prefix="/demos/{demo_id}", include_in_schema=False)
 
     static_root = web_root()
     if static_root.is_dir():
@@ -180,10 +196,17 @@ def create_app(
 
     # response_model=None: the return type is a union of Response subclasses,
     # which FastAPI would otherwise try to turn into a response model.
+    # The Tour Studio is the same page, which reads its path to know it is the studio.
     @app.get("/", include_in_schema=False, response_model=None)
     def index() -> Response:
         if not frontend_is_built():
             return HTMLResponse(FRONTEND_MISSING_PAGE, status_code=503)
         return FileResponse(static_root / "index.html")
+
+    @app.get("/studio", include_in_schema=False, response_model=None)
+    def studio() -> Response:
+        if not app.state.quality:
+            return HTMLResponse("The Tour Studio is off: start the server with --quality.", status_code=404)
+        return index()
 
     return app

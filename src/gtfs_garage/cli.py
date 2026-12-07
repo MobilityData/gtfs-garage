@@ -32,6 +32,7 @@ from gtfs_garage_core.workspace import Workspace
 from gtfs_garage.server.app import (
     BASEMAP_ENV_VAR,
     BUILD_COMMAND,
+    QUALITY_ENV_VAR,
     REOPEN_LATEST,
     create_app,
     frontend_is_built,
@@ -117,6 +118,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--quality",
+        action="store_true",
+        help=(
+            "show the Quality screen and the Tour Studio, and allow saving and removing "
+            "tours and demos through the API. Off by default; for local runs only. "
+            "Also read from $" + QUALITY_ENV_VAR
+        ),
+    )
+    parser.add_argument(
         "--export",
         metavar="DIR",
         help=(
@@ -183,6 +193,7 @@ def main(argv: list[str] | None = None) -> int:
             workdir_keep=args.workdir_keep,
             reopen=args.reopen,
             open_startup=not args.no_reopen,
+            quality=True if args.quality else None,
         )
     except GtfsLoadError as exc:
         print(f"error: {exc}", file=sys.stderr)
