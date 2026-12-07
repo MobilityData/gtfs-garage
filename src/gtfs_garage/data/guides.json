@@ -171,6 +171,11 @@
      "label": "Warn over (m)",
      "required": false,
      "min": 0
+    },
+    "trip": {
+     "type": "text",
+     "label": "Also along trip",
+     "required": false
     }
    }
   },
@@ -2765,7 +2770,7 @@
       ]
      },
      {
-      "text": "{{stopName2}} is {{distanceKm|km}} from {{stopName1}} as the crow flies. If either stop is not where it really is, correct its position in `stops.txt`, the list of stops.",
+      "text": "The validator counts {{distanceKm|km}} from {{stopName1}} to {{stopName2}}: the straight lines from each stop to the next, added up. The map shows the way the trip really goes and the direct distance between the two stops. If either stop is not where it really is, correct its position in `stops.txt`, the list of stops.",
       "actions": [
        {
         "kind": "open_rows",
@@ -2782,7 +2787,8 @@
         },
         "to": {
          "stop": "{{stopId2}}"
-        }
+        },
+        "trip": "{{tripId}}"
        }
       ]
      },

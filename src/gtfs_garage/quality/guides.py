@@ -111,6 +111,7 @@ ACTIONS: dict[str, dict[str, Any]] = {
             "from": _arg("endpoint", "From", required=True),
             "to": _arg("endpoint", "To", required=True),
             "threshold": _arg("number", "Warn over (m)", min=0),
+            "trip": _arg("text", "Also along trip"),
         },
     },
     "map_sequence": {
