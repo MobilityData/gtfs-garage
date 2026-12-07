@@ -161,13 +161,28 @@ export class MapController {
     this.dom.el("toggle-map-btn").addEventListener("click", () => this.setVisible(!this.isVisible()));
   }
 
-  /** See `MapHandle.resize`. */
+  /**
+   * See `MapHandle.resize`. Also where the map learns whether the screen has a
+   * place for it: the viewer starts on a layout without one, so nothing is
+   * drawn or fetched until a screen that shows the map is opened.
+   */
   resize(): void {
+    const inUse = this.inUse();
+    this.dom.el("toggle-map-btn").hidden = !inUse;
+    if (!inUse) return;
     this.map.resize();
+    if (this.isVisible() && !this.state.mapDataLoaded) {
+      void this.refresh().catch((error) => console.error("Map layers failed to load:", error));
+    }
   }
 
   isVisible(): boolean {
     return !this.dom.el("map-pane").hidden;
+  }
+
+  /** Whether the current screen has a place for the map at all. */
+  private inUse(): boolean {
+    return this.dom.el("content").dataset.layout !== "none";
   }
 
   /** Restore the saved preference; defaults to shown. */
@@ -189,7 +204,7 @@ export class MapController {
     } catch {
       /* preference simply will not persist */
     }
-    if (!visible) return;
+    if (!visible || !this.inUse()) return;
 
     this.map.resize();
     // `refresh` publishes itself as `pendingRefresh`, so anything drawn while
@@ -654,7 +669,7 @@ export class MapController {
    * draw": it asked an empty layer and believed the answer.
    */
   async refresh(): Promise<void> {
-    if (!this.isVisible()) return;
+    if (!this.isVisible() || !this.inUse()) return;
     const running = this.draw();
     this.pendingRefresh = running.finally(() => {
       if (this.pendingRefresh === running) this.pendingRefresh = null;
