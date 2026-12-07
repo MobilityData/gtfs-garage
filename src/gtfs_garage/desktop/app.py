@@ -30,6 +30,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from importlib import resources
 from pathlib import Path
@@ -76,6 +77,14 @@ def credits_html() -> str:
     return resources.files("gtfs_garage.desktop").joinpath("credits.html").read_text(encoding="utf-8")
 
 
+def fetch(url: str) -> bytes:
+    # An error status is a failed check, not a crash, so every check still reports.
+    try:
+        return urllib.request.urlopen(url, timeout=60).read()
+    except urllib.error.HTTPError:
+        return b""
+
+
 def self_test(feed: str) -> int:
     """Serve `feed` from this build and check the interface and the data answer,
     without opening a window. CI runs this against every packaged app."""
@@ -85,13 +94,13 @@ def self_test(feed: str) -> int:
     with tempfile.TemporaryDirectory(prefix="gtfs-garage-self-test-") as workdir:
         server, thread, url = start_server(feed, workdir=workdir)
         try:
-            page = urllib.request.urlopen(url + "/", timeout=30).read().decode("utf-8")
+            page = fetch(url + "/").decode("utf-8")
             if "<title>GTFS Garage</title>" not in page:
                 failures.append("the interface page did not load")
-            tables = json.loads(urllib.request.urlopen(url + "/api/tables", timeout=60).read())
+            tables = json.loads(fetch(url + "/api/tables") or b"{}")
             if not tables.get("tables"):
                 failures.append("the feed loaded with no tables")
-            stops = urllib.request.urlopen(url + "/api/geojson/stops", timeout=60).read()
+            stops = fetch(url + "/api/geojson/stops")
             if b'"Feature"' not in stops:
                 failures.append("the map data had no stops")
             if "Maintained with" not in credits_html():

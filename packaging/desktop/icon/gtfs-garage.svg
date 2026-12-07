@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <!-- Bus glyph: Material Symbols "directions_bus" (Apache 2.0, Google). -->
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="#0F6E56"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#111111"/>
   <g transform="translate(212 175) scale(25)">
     <path d="M2.5 9.5Q12 2.5 21.5 9.5M4.5 8.4V21M19.5 8.4V21" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     <g transform="translate(6.6 9.4) scale(.55)" fill="#fff">
