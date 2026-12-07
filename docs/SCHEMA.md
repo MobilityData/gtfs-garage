@@ -5,7 +5,7 @@
 The GTFS schema used in this project is based on the [official GTFS Schedule Reference](https://gtfs.org/documentation/schedule/reference/).
 This document and the schema files included in this project are **not intended to be the source of truth for the GTFS specification**.
 They are maintained to support this project in formatting and validating GTFS datasets.
-This documentation describes the 32 files defined by GTFS and the 223 fields they contain, including each field's data type, whether it is required, and any references to fields in other files.
+This documentation describes the 33 files defined by GTFS and the 226 fields they contain, including each field's data type, whether it is required, and any references to fields in other files.
 The machine-readable version is [`gtfs-schema.json`](../core/src/gtfs_garage_core/data/gtfs-schema.json), which is included in the package. Both this documentation and the JSON schema are generated from [`schema/gtfs.yaml`](../schema/gtfs.yaml).
 
 ## How the files relate
@@ -72,6 +72,9 @@ erDiagram
     }
     levels {
         ID level_id PK
+    }
+    licenses {
+        TEXT licensed_table_name PK
     }
     location_group_stops
     location_groups {
@@ -440,6 +443,18 @@ The levels.txt file.
 | `level_id` | ID | **Required** | primary key |
 | `level_index` | FLOAT | **Required** |  |
 | `level_name` | TEXT | Optional |  |
+
+### `licenses.txt`
+
+The licenses.txt file.
+
+Optional
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `licensed_table_name` | TEXT | Optional | primary key |
+| `license_spdx_id` | SPDX_ID | Conditional — Required if custom_license_url is empty. Forbidden otherwise. |  |
+| `custom_license_url` | URL | Conditional — Required if license_spdx_id is empty. Forbidden otherwise. |  |
 
 ### `location_group_stops.txt`
 

@@ -24,7 +24,7 @@ dependencies = [
     # The framework-free core, built from core/ in this repository and released
     # with this package. Pinned exactly: the two are one codebase, and
     # tests/test_core_package.py checks the pin matches both versions.
-    "gtfs-garage-core==0.8.0",
+    "gtfs-garage-core==0.9.0",
     "fastapi~=0.141",
     "python-multipart~=0.0.32",
     # Tours saved from the editor are YAML, checked and kept by the server.

@@ -249,3 +249,46 @@ class TestForbiddenFiles:
 
     def test_an_ordinary_table_carries_no_such_warning(self, feed: GtfsFeed):
         assert summary_for(feed, "routes")["forbidden"] is None
+
+
+class TestLicenses:
+    """licenses.txt, added to GTFS alongside gtfs-validator 9. Optional, and its
+    primary key may be empty: an empty licensed_table_name is the license for
+    the whole feed."""
+
+    def _feed_with_licenses(self, tmp_path, feed_dir) -> GtfsFeed:
+        import shutil
+
+        directory = tmp_path / "licensed"
+        shutil.copytree(feed_dir, directory)
+        (directory / "licenses.txt").write_text(
+            "licensed_table_name,license_spdx_id,custom_license_url\n"
+            ",CC-BY-4.0,\n"
+            "shapes,,https://example.org/shapes-terms\n",
+            encoding="utf-8",
+        )
+        return GtfsFeed(str(directory))
+
+    def test_is_read_like_any_other_file(self, tmp_path, feed_dir):
+        loaded = self._feed_with_licenses(tmp_path, feed_dir)
+        try:
+            page = query_table(loaded, "licenses")
+            assert page["total"] == 2
+            assert page["columns"] == ["licensed_table_name", "license_spdx_id", "custom_license_url"]
+        finally:
+            loaded.close()
+
+    def test_each_identifier_is_conditional_on_the_other(self, tmp_path, feed_dir):
+        loaded = self._feed_with_licenses(tmp_path, feed_dir)
+        try:
+            spdx = column_for(loaded, "licenses", "license_spdx_id")
+            custom = column_for(loaded, "licenses", "custom_license_url")
+            assert spdx["type"] == "SPDX_ID"
+            assert spdx["required"] == custom["required"] == "conditional"
+            assert spdx["condition"] == "Required if custom_license_url is empty. Forbidden otherwise."
+            assert custom["type"] == "URL"
+        finally:
+            loaded.close()
+
+    def test_a_feed_without_it_is_not_told_it_is_missing(self, feed: GtfsFeed):
+        assert "licenses" not in {f["name"] for f in missing_files(feed)}

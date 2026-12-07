@@ -15,7 +15,7 @@ carries three different kinds of fact:
 
 The types themselves are published alongside, under `fieldTypes`, so that what a
 value must look like travels with the document rather than being reimplemented
-by each consumer. Stated once per type rather than copied onto all 223 fields:
+by each consumer. Stated once per type rather than copied onto all 226 fields:
 the LinkML states them once, and LATITUDE alone is used by many.
 
 Run after editing the LinkML:
@@ -262,7 +262,7 @@ def implied_when_empty(slot: dict, values: dict | None) -> dict | None:
 
 def primary_key_slots(cls: dict) -> set[str]:
     """A file's primary key: a single `identifier`, or a composite `unique_keys`
-    entry, which is what GTFS uses for 12 of its 31 files."""
+    entry, which is what GTFS uses for 12 of its 32 files."""
     keys = {name for name, slot in (cls.get("attributes") or {}).items() if (slot or {}).get("identifier")}
     unique = (cls.get("unique_keys") or {}).get("primary_key") or {}
     keys.update(unique.get("unique_key_slots") or [])

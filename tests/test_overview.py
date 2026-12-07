@@ -69,6 +69,25 @@ def test_features_report_absence_as_well_as_presence(explore_feed: GtfsFeed) -> 
     assert features["Fares v2"]["tables"] == []
 
 
+def test_a_license_file_is_reported_as_a_feature(tmp_path: Path, feed_dir: Path) -> None:
+    import shutil
+
+    directory = tmp_path / "licensed"
+    shutil.copytree(feed_dir, directory)
+    (directory / "licenses.txt").write_text("licensed_table_name,license_spdx_id\n,MIT\n", encoding="utf-8")
+    feed = GtfsFeed(str(directory), optimise=False)
+    try:
+        features = {f["name"]: f for f in feed_overview(feed)["features"]}
+        assert features["Licenses"] == {
+            "name": "Licenses",
+            "description": "The terms the feed, or some of its files, may be used under.",
+            "present": True,
+            "tables": ["licenses"],
+        }
+    finally:
+        feed.close()
+
+
 def test_a_feature_can_be_a_column_rather_than_a_file(explore_feed: GtfsFeed, feed: GtfsFeed) -> None:
     """Headsigns live on trips.txt, which every feed has."""
     rich = {f["name"]: f for f in feed_overview(explore_feed)["features"]}

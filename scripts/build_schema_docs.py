@@ -70,7 +70,7 @@ def primary_keys(table: dict) -> list[str]:
 def diagram(document: dict) -> tuple[str, list[str]]:
     """The entity diagram, and the references it could not draw.
 
-    Only primary keys are drawn inside the boxes. Every field of all 31 files at
+    Only primary keys are drawn inside the boxes. Every field of all 32 files at
     once is unreadable, and the field tables below carry that detail anyway.
     """
     lines = ["erDiagram"]
