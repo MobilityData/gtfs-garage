@@ -11,8 +11,22 @@ import { useEffect, useRef } from "react";
 import type { DatasetOptions } from "./mount-dataset";
 import { mountDataset } from "./mount-dataset";
 import { mount, type Viewer, type ViewerOptions } from "./mount";
+import type { ViewerTheme } from "./theme";
 
 export type { ViewerOptions, Viewer, ViewerParts, ViewerSource, GtfsSource } from "./mount";
+export type { ThemeMode, ThemeTokens, ViewerTheme } from "./theme";
+
+/**
+ * Keeps a mounted viewer's theme in step with the `theme` prop. Mounting runs
+ * once, so without this a host's light/dark toggle would not reach the viewer.
+ * Compared by value: hosts usually build the theme object on every render.
+ */
+function useThemeSync(viewer: React.RefObject<Viewer | undefined>, theme: ViewerTheme | undefined) {
+  const key = JSON.stringify(theme ?? null);
+  useEffect(() => {
+    viewer.current?.setTheme(theme);
+  }, [key]);
+}
 
 export interface GtfsGarageProps extends ViewerOptions {
   className?: string;
@@ -30,6 +44,7 @@ export function GtfsGarage({ className, style, ...options }: GtfsGarageProps) {
   // and the user's place in the feed.
   const latest = useRef(options);
   latest.current = options;
+  const handle = useRef<Viewer | undefined>(undefined);
 
   useEffect(() => {
     const root = container.current;
@@ -43,15 +58,24 @@ export function GtfsGarage({ className, style, ...options }: GtfsGarageProps) {
     // Without the flag, the viewer created by the discarded first run would
     // survive the cleanup that was supposed to remove it.
     void mount(root, latest.current).then(
-      (mounted) => (cancelled ? mounted.destroy() : (viewer = mounted)),
+      (mounted) => {
+        if (cancelled) return mounted.destroy();
+        viewer = mounted;
+        handle.current = mounted;
+        // The prop may have changed while the viewer was mounting.
+        mounted.setTheme(latest.current.theme);
+      },
       (error) => console.error("GTFS Garage failed to mount:", error),
     );
 
     return () => {
       cancelled = true;
+      handle.current = undefined;
       viewer?.destroy();
     };
   }, []);
+
+  useThemeSync(handle, options.theme);
 
   return <div ref={container} className={className} style={{ height: "100%", ...style }} />;
 }
@@ -73,6 +97,7 @@ export function GtfsGarageDataset({ className, style, ...options }: GtfsGarageDa
   const container = useRef<HTMLDivElement>(null);
   const latest = useRef(options);
   latest.current = options;
+  const handle = useRef<Viewer | undefined>(undefined);
 
   useEffect(() => {
     const root = container.current;
@@ -85,15 +110,24 @@ export function GtfsGarageDataset({ className, style, ...options }: GtfsGarageDa
     // when the dataset is ready - so an unmount during a long conversion stops
     // the polling rather than leaving it running.
     void mountDataset(root, latest.current).then(
-      (mounted) => (cancelled ? mounted.destroy() : (viewer = mounted)),
+      (mounted) => {
+        if (cancelled) return mounted.destroy();
+        viewer = mounted;
+        handle.current = mounted;
+        // The prop may have changed while the viewer was mounting.
+        mounted.setTheme(latest.current.theme);
+      },
       (error) => console.error("GTFS Garage failed to mount:", error),
     );
 
     return () => {
       cancelled = true;
+      handle.current = undefined;
       viewer?.destroy();
     };
   }, []);
+
+  useThemeSync(handle, options.theme);
 
   return <div ref={container} className={className} style={{ height: "100%", ...style }} />;
 }
