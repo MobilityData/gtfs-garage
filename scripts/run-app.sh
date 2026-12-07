@@ -19,6 +19,8 @@
 #                             tile template or style URL. (optional)
 #   --skip-install          : Do not check or install dependencies. (optional)
 #   --no-browser            : Do not open a browser tab. (optional)
+#   --quality               : Show the Quality screen and the Tour Studio. Off by
+#                             default; for local runs only. (optional)
 #   --help                  : Display this help content.
 #
 # Examples:
@@ -30,6 +32,9 @@
 #
 #   Run without a basemap on a different port:
 #     ./run-app.sh ~/feeds/stm.zip --basemap none --port 9000
+#
+#   Write and play Quality tours:
+#     ./run-app.sh ~/feeds/stm.zip --quality
 
 # REPO_ROOT, VENV, die, step and ensure_python all come from here, so this
 # script and every other one bootstrap the environment the same way.
@@ -41,11 +46,12 @@ BASEMAP=""
 DEV=false
 SKIP_INSTALL=false
 NO_BROWSER=false
+QUALITY=false
 
 GREEN='\033[0;32m'
 
 display_usage() {
-  sed -n '3,32p' "$0" | sed 's/^#//; s/^ //'
+  sed -n '3,37p' "$0" | sed 's/^#//; s/^ //'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -55,6 +61,7 @@ while [[ $# -gt 0 ]]; do
   --basemap) [ $# -ge 2 ] || die "--basemap needs a value"; BASEMAP="$2"; shift 2 ;;
   --skip-install) SKIP_INSTALL=true; shift ;;
   --no-browser) NO_BROWSER=true; shift ;;
+  --quality) QUALITY=true; shift ;;
   --help) display_usage; exit 0 ;;
   -*) die "unknown option $1 (try --help)" ;;
   *)
@@ -89,6 +96,7 @@ else
   export PATH="$VENV/bin:$PATH"
 fi
 [ -n "$BASEMAP" ] && export GTFS_GARAGE_BASEMAP="$BASEMAP"
+[ "$QUALITY" = true ] && export GTFS_GARAGE_QUALITY=1
 
 # ----------------------------------------------------------------------- start
 

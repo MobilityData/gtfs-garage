@@ -100,10 +100,10 @@ Both `mount` and `<GtfsGarage>` take the same options.
 | `quality` | off | The Quality section: `true`, or a `QualityOptions` object (below). Off, there is no Quality screen and no tours. See [QUALITY.md](QUALITY.md). |
 | `editTours` | false | Writing tours: the Tour Studio, "Edit tour" and the Tours screen. For the local application only, which saves tours to its workdir; leave it off when embedding. `studio: true` requires it. |
 
-`editTours` only hides the editor in the viewer. A gtfs-garage server that
-others can reach should also run with `--no-tour-editing` (or
-`GTFS_GARAGE_NO_TOUR_EDITING=1`), which refuses to save or remove tours and
-demos through its API.
+`editTours` only hides the editor in the viewer. The gtfs-garage server
+refuses to save or remove tours and demos, and serves no Tour Studio, unless
+it is started with `--quality` (or `GTFS_GARAGE_QUALITY=1`), which is for local
+runs only.
 
 `QualityOptions`:
 

@@ -28,7 +28,7 @@ def workdir(tmp_path: Path) -> Path:
 
 @pytest.fixture()
 def client(workdir: Path):
-    with TestClient(create_app(workdir=str(workdir))) as running:
+    with TestClient(create_app(workdir=str(workdir), quality=True)) as running:
         yield running
 
 
@@ -211,8 +211,14 @@ def test_the_studio_is_the_same_page(client: TestClient):
     assert studio.text == root.text
 
 
-def test_with_tour_editing_off_tours_and_demos_are_read_but_not_written(workdir: Path):
-    with TestClient(create_app(workdir=str(workdir), tour_editing=False)) as client:
+def test_quality_is_reported_in_the_config(client: TestClient):
+    assert client.get("/api/config").json()["quality"] is True
+
+
+def test_quality_is_off_by_default(workdir: Path):
+    with TestClient(create_app(workdir=str(workdir))) as client:
+        assert client.get("/api/config").json()["quality"] is False
+        assert client.get("/studio").status_code == 404
         assert client.get("/api/quality/guides").status_code == 200
         assert client.get("/api/quality/demos").status_code == 200
         refused = [
@@ -225,10 +231,11 @@ def test_with_tour_editing_off_tours_and_demos_are_read_but_not_written(workdir:
         assert client.get("/api/quality/guides").json()["guides"] == []
 
 
-def test_tour_editing_follows_the_environment(workdir: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("GTFS_GARAGE_NO_TOUR_EDITING", "1")
+def test_quality_follows_the_environment(workdir: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("GTFS_GARAGE_QUALITY", "1")
     with TestClient(create_app(workdir=str(workdir))) as client:
-        assert client.put("/api/quality/guides/unused_shape", json={"yaml": GUIDE}).status_code == 403
+        assert client.get("/api/config").json()["quality"] is True
+        assert client.put("/api/quality/guides/unused_shape", json={"yaml": GUIDE}).status_code == 200
 
 
 def test_a_demo_answers_no_quality_or_writing_route():

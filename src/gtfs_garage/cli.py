@@ -32,7 +32,7 @@ from gtfs_garage_core.workspace import Workspace
 from gtfs_garage.server.app import (
     BASEMAP_ENV_VAR,
     BUILD_COMMAND,
-    NO_TOUR_EDITING_ENV_VAR,
+    QUALITY_ENV_VAR,
     REOPEN_LATEST,
     create_app,
     frontend_is_built,
@@ -118,11 +118,12 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
-        "--no-tour-editing",
+        "--quality",
         action="store_true",
         help=(
-            "refuse to save or remove Quality tours and demos through the API, for a "
-            "server others can reach. Also read from $" + NO_TOUR_EDITING_ENV_VAR
+            "show the Quality screen and the Tour Studio, and allow saving and removing "
+            "tours and demos through the API. Off by default; for local runs only. "
+            "Also read from $" + QUALITY_ENV_VAR
         ),
     )
     parser.add_argument(
@@ -192,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
             workdir_keep=args.workdir_keep,
             reopen=args.reopen,
             open_startup=not args.no_reopen,
-            tour_editing=False if args.no_tour_editing else None,
+            quality=True if args.quality else None,
         )
     except GtfsLoadError as exc:
         print(f"error: {exc}", file=sys.stderr)

@@ -160,7 +160,12 @@ def get_config(request: Request) -> dict[str, Any]:
     # `workspace` is how the viewer learns whether this server has a workdir to
     # show. A host implementing this contract on its own backend has none, so
     # the interface for it never appears there.
-    return {"basemap": request.app.state.basemap, "version": __version__, "workspace": True}
+    return {
+        "basemap": request.app.state.basemap,
+        "version": __version__,
+        "workspace": True,
+        "quality": bool(getattr(request.app.state, "quality", False)),
+    }
 
 
 def _workspace_payload(registry: FeedRegistry) -> dict[str, Any]:
@@ -294,9 +299,9 @@ def _demo(request: Request, demo_id: str) -> demo_store.Demo:
     return demo
 
 
-def _require_tour_editing(request: Request) -> None:
-    if not getattr(request.app.state, "tour_editing", True):
-        raise HTTPException(status_code=403, detail="Tour editing is off on this server.")
+def _require_quality(request: Request) -> None:
+    if not getattr(request.app.state, "quality", False):
+        raise HTTPException(status_code=403, detail="Quality is off on this server: start it with --quality.")
 
 
 @router.get("/quality/demos", response_model=DemoListResponse, tags=["quality"])
@@ -314,7 +319,7 @@ def add_demo(
     description: str = Form(""),
 ) -> dict[str, Any]:
     """Keep a workdir feed and its validation report as a demo."""
-    _require_tour_editing(request)
+    _require_quality(request)
     registry = _registry(request)
     try:
         text = report.file.read().decode("utf-8-sig")
@@ -329,7 +334,7 @@ def add_demo(
 @router.delete("/quality/demos/{demo_id}", response_model=DemoListResponse, tags=["quality"])
 def remove_demo(request: Request, demo_id: str) -> dict[str, Any]:
     """Forget a demo of your own; its feed stays in the workdir."""
-    _require_tour_editing(request)
+    _require_quality(request)
     registry = _registry(request)
     if not demo_store.remove_own(registry.workspace, demo_id):
         raise HTTPException(status_code=404, detail="No such demo of your own.")
@@ -370,7 +375,7 @@ def get_saved_guide(request: Request, code: str) -> dict[str, Any]:
 @router.put("/quality/guides/{code}", response_model=SavedGuide, tags=["quality"])
 def save_guide(request: Request, code: str, body: SaveGuideRequest) -> dict[str, Any]:
     """Check a tour and keep it; refused, saving nothing, when the check fails."""
-    _require_tour_editing(request)
+    _require_quality(request)
     try:
         return saved_guides.save(_registry(request).workspace, code, body.yaml)
     except GuideError as exc:
@@ -380,7 +385,7 @@ def save_guide(request: Request, code: str, body: SaveGuideRequest) -> dict[str,
 @router.delete("/quality/guides/{code}", response_model=SavedGuideListResponse, tags=["quality"])
 def remove_saved_guide(request: Request, code: str) -> dict[str, Any]:
     """Forget a saved tour, so the built-in one, or the automatic one, explains the notice again."""
-    _require_tour_editing(request)
+    _require_quality(request)
     workspace = _registry(request).workspace
     if not saved_guides.remove(workspace, code):
         raise HTTPException(status_code=404, detail="No tour is saved for that notice.")

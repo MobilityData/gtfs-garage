@@ -579,7 +579,7 @@ paths:
               $ref: "#/components/schemas/AddDemoUpload"
       responses:
         "403":
-          $ref: "#/components/responses/TourEditingOff"
+          $ref: "#/components/responses/QualityOff"
         "200":
           description: The demo added.
           content:
@@ -607,7 +607,7 @@ paths:
       tags: [quality]
       responses:
         "403":
-          $ref: "#/components/responses/TourEditingOff"
+          $ref: "#/components/responses/QualityOff"
         "200":
           description: The demos, as they now stand.
           content:
@@ -722,7 +722,7 @@ paths:
               $ref: "#/components/schemas/SaveGuideRequest"
       responses:
         "403":
-          $ref: "#/components/responses/TourEditingOff"
+          $ref: "#/components/responses/QualityOff"
         "200":
           description: The tour, as saved.
           content:
@@ -741,7 +741,7 @@ paths:
       tags: [quality]
       responses:
         "403":
-          $ref: "#/components/responses/TourEditingOff"
+          $ref: "#/components/responses/QualityOff"
         "200":
           description: The saved tours, as they now stand.
           content:
@@ -991,10 +991,10 @@ components:
       example: stop_times
 
   responses:
-    TourEditingOff:
+    QualityOff:
       description: >-
-        Tour editing is off on this server (`--no-tour-editing`): tours and
-        demos can be read but not saved or removed.
+        Quality is off on this server (it starts without `--quality`): tours
+        and demos can be read but not saved or removed.
       content:
         application/json:
           schema:
@@ -1056,6 +1056,12 @@ components:
             paths. Absent or false means it does not, and the viewer builds no
             interface for one.
           example: true
+        quality:
+          type: boolean
+          description: >-
+            Whether this server was started with `--quality`, which turns on the
+            Quality screen and the Tour Studio. Absent or false means off.
+          example: false
 
     WorkspaceFeed:
       type: object

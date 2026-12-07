@@ -34,7 +34,8 @@ class ConfigResponse(BaseModel):
     basemap: StrictStr = Field(description="A preset name (`openfreemap`, `esri`, `osm`, `carto`, `none`), a raster tile template containing `{z}/{x}/{y}`, or a vector style URL. The viewer resolves it.")
     version: StrictStr = Field(description="The version of GTFS Garage serving this API.")
     workspace: Optional[StrictBool] = Field(default=None, description="Whether this server manages a workdir and so answers the `workspace` paths. Absent or false means it does not, and the viewer builds no interface for one.")
-    __properties: ClassVar[List[str]] = ["basemap", "version", "workspace"]
+    quality: Optional[StrictBool] = Field(default=None, description="Whether this server was started with `--quality`, which turns on the Quality screen and the Tour Studio. Absent or false means off.")
+    __properties: ClassVar[List[str]] = ["basemap", "version", "workspace", "quality"]
 
     model_config = {
         "populate_by_name": True,
@@ -87,7 +88,8 @@ class ConfigResponse(BaseModel):
         _obj = cls.model_validate({
             "basemap": obj.get("basemap"),
             "version": obj.get("version"),
-            "workspace": obj.get("workspace")
+            "workspace": obj.get("workspace"),
+            "quality": obj.get("quality")
         })
         return _obj
 

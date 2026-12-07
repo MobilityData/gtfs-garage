@@ -7,6 +7,10 @@ notice: it opens the rows the notice is about, draws or plays what it means on
 the map, and says why the validator raised it and what would fix it. Nothing is
 changed for you.
 
+Quality and the Tour Studio are off by default. Start the local application
+with `gtfs-garage --quality` (or `scripts/run-app.sh --quality`) to turn them
+on.
+
 Each step is a card floating beside what it points at, with an arrow at it. The
 rest of the viewer is dimmed, with holes over the rows and the map the step is
 using, so both stay visible when they move together; the dim takes no clicks,

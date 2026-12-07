@@ -94,7 +94,7 @@ WORKDIR_ENV_VAR = "GTFS_GARAGE_WORKDIR"
 WORKDIR_KEEP_ENV_VAR = "GTFS_GARAGE_WORKDIR_KEEP"
 REOPEN_ENV_VAR = "GTFS_GARAGE_REOPEN"
 NO_REOPEN_ENV_VAR = "GTFS_GARAGE_NO_REOPEN"
-NO_TOUR_EDITING_ENV_VAR = "GTFS_GARAGE_NO_TOUR_EDITING"
+QUALITY_ENV_VAR = "GTFS_GARAGE_QUALITY"
 
 REOPEN_LATEST = "latest"
 
@@ -107,7 +107,7 @@ def create_app(
     workdir_keep: int | None = None,
     reopen: str | None = None,
     open_startup: bool | None = None,
-    tour_editing: bool | None = None,
+    quality: bool | None = None,
 ) -> FastAPI:
     """Build an app, optionally with a feed already loaded.
 
@@ -131,9 +131,10 @@ def create_app(
     source: a slot id, or `"latest"` for the most recent that can be reopened.
     Ignored when `feed_path` names a feed, which is the more specific request.
 
-    `tour_editing` is whether tours and demos can be saved and removed through
-    the API, which writes to the workdir; off, they can still be read and
-    played. Falls back to GTFS_GARAGE_NO_TOUR_EDITING being unset.
+    `quality` turns on the Quality screen, the Tour Studio and saving or
+    removing tours and demos, which writes to the workdir. Off by default, so
+    only a local run that asks for it gets them. Falls back to
+    GTFS_GARAGE_QUALITY being set.
 
     `open_startup` is whether to honour the feed the workdir itself names as the
     one to open at startup - what the options menu sets. True by default, and
@@ -167,9 +168,9 @@ def create_app(
     app.state.demo_feeds = demo_feeds
     app.state.workspace = workspace
     app.state.basemap = basemap or os.environ.get(BASEMAP_ENV_VAR) or DEFAULT_BASEMAP
-    if tour_editing is None:
-        tour_editing = not os.environ.get(NO_TOUR_EDITING_ENV_VAR)
-    app.state.tour_editing = tour_editing
+    if quality is None:
+        quality = bool(os.environ.get(QUALITY_ENV_VAR))
+    app.state.quality = quality
 
     reopen = reopen or os.environ.get(REOPEN_ENV_VAR) or None
     if open_startup is None:
@@ -197,10 +198,15 @@ def create_app(
     # which FastAPI would otherwise try to turn into a response model.
     # The Tour Studio is the same page, which reads its path to know it is the studio.
     @app.get("/", include_in_schema=False, response_model=None)
-    @app.get("/studio", include_in_schema=False, response_model=None)
     def index() -> Response:
         if not frontend_is_built():
             return HTMLResponse(FRONTEND_MISSING_PAGE, status_code=503)
         return FileResponse(static_root / "index.html")
+
+    @app.get("/studio", include_in_schema=False, response_model=None)
+    def studio() -> Response:
+        if not app.state.quality:
+            return HTMLResponse("The Tour Studio is off: start the server with --quality.", status_code=404)
+        return index()
 
     return app

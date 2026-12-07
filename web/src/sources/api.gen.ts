@@ -619,6 +619,11 @@ export interface components {
              * @example true
              */
             workspace?: boolean;
+            /**
+             * @description Whether this server was started with `--quality`, which turns on the Quality screen and the Tour Studio. Absent or false means off.
+             * @example false
+             */
+            quality?: boolean;
         };
         /** @description One feed the workdir holds. */
         WorkspaceFeed: {
@@ -1493,8 +1498,8 @@ export interface components {
         };
     };
     responses: {
-        /** @description Tour editing is off on this server (`--no-tour-editing`): tours and demos can be read but not saved or removed. */
-        TourEditingOff: {
+        /** @description Quality is off on this server (it starts without `--quality`): tours and demos can be read but not saved or removed. */
+        QualityOff: {
             headers: {
                 [name: string]: unknown;
             };
@@ -2029,7 +2034,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            403: components["responses"]["TourEditingOff"];
+            403: components["responses"]["QualityOff"];
         };
     };
     removeDemo: {
@@ -2056,7 +2061,7 @@ export interface operations {
                     "application/json": components["schemas"]["DemoListResponse"];
                 };
             };
-            403: components["responses"]["TourEditingOff"];
+            403: components["responses"]["QualityOff"];
             /** @description No such demo of your own. */
             404: {
                 headers: {
@@ -2223,7 +2228,7 @@ export interface operations {
                     "application/json": components["schemas"]["SavedGuide"];
                 };
             };
-            403: components["responses"]["TourEditingOff"];
+            403: components["responses"]["QualityOff"];
             /** @description The tour does not pass the check; `detail` says why. */
             422: {
                 headers: {
@@ -2259,7 +2264,7 @@ export interface operations {
                     "application/json": components["schemas"]["SavedGuideListResponse"];
                 };
             };
-            403: components["responses"]["TourEditingOff"];
+            403: components["responses"]["QualityOff"];
             /** @description No tour is saved for that notice. */
             404: {
                 headers: {

@@ -122,8 +122,11 @@ a local path or a URL for the tool to download.
 ```
 gtfs-garage [--host HOST] [--port PORT] [--basemap NAME|URL] [--no-browser]
             [--no-parquet] [--workdir DIR] [--workdir-keep N] [--reopen [ID]]
-            [--no-reopen] [--version] [feed]
+            [--no-reopen] [--quality] [--version] [feed]
 ```
+
+`--quality` turns on the Quality screen and the Tour Studio; see
+[docs/QUALITY.md](docs/QUALITY.md). Both are off by default.
 
 At load the feed is rewritten once as Parquet and the CSVs it came from are
 released. On a 4.5 GB feed that costs about six seconds and pays for
