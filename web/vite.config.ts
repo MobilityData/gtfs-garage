@@ -20,6 +20,11 @@ export default defineConfig(({ command }) => ({
         target: `http://127.0.0.1:${API_PORT}`,
         changeOrigin: true,
       },
+      // The Tour Studio reads demo feeds at /demos/<id>/api/...
+      "/demos": {
+        target: `http://127.0.0.1:${API_PORT}`,
+        changeOrigin: true,
+      },
     },
   },
 }));
