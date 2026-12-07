@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildWhere, gtfsColumns } from "./parquet";
+import { buildWhere, gtfsColumns, RANGE_READS } from "./parquet";
 import type { Filter, FilterOperator } from "./types";
 
 /**
@@ -73,5 +73,16 @@ describe("buildWhere", () => {
 describe("gtfsColumns", () => {
   it("leaves out the stored line, which is not a GTFS field", () => {
     expect(gtfsColumns(["stop_id", "_line", "stop_name"])).toEqual(["stop_id", "stop_name"]);
+  });
+});
+
+/**
+ * DuckDB-WASM downloads a plain URL in full unless told otherwise, which made
+ * opening a large feed pull every file whole before showing anything.
+ */
+describe("RANGE_READS", () => {
+  it("reads files by range and keeps whole files as a fallback only", () => {
+    expect(RANGE_READS.filesystem.forceFullHTTPReads).toBe(false);
+    expect(RANGE_READS.filesystem.allowFullHTTPReads).toBe(true);
   });
 });

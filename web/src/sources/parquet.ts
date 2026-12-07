@@ -37,6 +37,14 @@ import { createExplore, type Catalogue, type Explore } from "./explore";
 import { createMapGeometry, type MapGeometry } from "./explore/geojson";
 import type { NdjsonMessage } from "./ndjson";
 
+/**
+ * How DuckDB-WASM reads a dataset's files: by range, falling back to a whole
+ * file only when the server will not answer a range request.
+ */
+export const RANGE_READS = {
+  filesystem: { forceFullHTTPReads: false, allowFullHTTPReads: true },
+} as const;
+
 /** The dataset's own description of itself, written by `gtfs-garage --export`. */
 interface Manifest {
   version?: number;
@@ -210,6 +218,10 @@ export class ParquetSource implements ViewerSource {
     );
     await database.instantiate(bundle.mainModule, bundle.pthreadWorker);
     URL.revokeObjectURL(workerUrl);
+    // Left unset, DuckDB-WASM downloads a URL that appears in SQL in full rather
+    // than by range: opening a large feed meant pulling every file whole,
+    // stop_times alone often tens of megabytes.
+    await database.open(RANGE_READS);
 
     this.terminate = () => database.terminate();
     this.connection = (await database.connect()) as unknown as Connection;
