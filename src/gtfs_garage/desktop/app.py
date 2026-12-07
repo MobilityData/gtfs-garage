@@ -137,6 +137,32 @@ INSTALL_STEPS = {
 }
 
 
+def allow_folder_inputs_on_macos() -> None:
+    """pywebview's macOS panel for <input type="file"> ignores `webkitdirectory`
+    and only lets files be chosen, so "Choose a folder" could pick nothing. For
+    a folder input, show a folder panel instead; WebKit expands the folder into
+    its files as Safari does. Other inputs keep pywebview's panel."""
+    import AppKit
+    import objc
+    from webview.platforms import cocoa
+
+    delegate = cocoa.BrowserView.BrowserDelegate
+    files_panel = delegate.webView_runOpenPanelWithParameters_initiatedByFrame_completionHandler_.callable
+
+    class BrowserDelegate(objc.Category(delegate)):
+        def webView_runOpenPanelWithParameters_initiatedByFrame_completionHandler_(
+            self, webview, param, frame, handler
+        ):
+            if not param.allowsDirectories():
+                files_panel(self, webview, param, frame, handler)
+                return
+            panel = AppKit.NSOpenPanel.openPanel()
+            panel.setCanChooseDirectories_(True)
+            panel.setCanChooseFiles_(False)
+            panel.setAllowsMultipleSelection_(False)
+            handler(panel.URLs() if panel.runModal() == AppKit.NSModalResponseOK else None)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="gtfs-garage-desktop", description="GTFS Garage in its own window.")
     parser.add_argument("feed", nargs="?", help="GTFS zip file or extracted folder to open.")
@@ -151,6 +177,8 @@ def main(argv: list[str] | None = None) -> int:
     import webview
     from webview.menu import Menu, MenuAction, MenuSeparator
 
+    if sys.platform == "darwin":
+        allow_folder_inputs_on_macos()
     server, thread, url = start_server(args.feed)
     window = webview.create_window(f"{TITLE} {__version__}", url, width=1400, height=900, min_size=(900, 600))
 
