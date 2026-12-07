@@ -49,7 +49,7 @@ The app is `src/gtfs_garage/desktop/`; packaging is `packaging/desktop/`. After
 editing `packaging/desktop/icon/gtfs-garage.svg`, run
 `scripts/build-desktop-icons.sh`.
 
-CI signs and notarizes macOS builds with the organization's Developer ID; see
+Releases sign and notarize the macOS app with the organization's Developer ID; see
 [docs/MACOS_SIGNING.md](docs/MACOS_SIGNING.md).
 
 ## Conventions

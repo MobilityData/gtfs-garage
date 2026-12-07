@@ -189,6 +189,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.github == 'true'
     uses: ./.github/workflows/desktop.yml
+    with:
+      sign: true
     secrets: inherit
 
   pypi:

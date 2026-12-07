@@ -1,9 +1,9 @@
 # macOS signing
 
-CI signs and notarizes the macOS app with MobilityData's Developer ID, the same
-certificate gtfs-validator uses. Signing starts as soon as this repository can
-read the secrets below; no code change is needed. Without them the app is built
-unsigned.
+Releases sign and notarize the macOS app with MobilityData's Developer ID, the
+same certificate gtfs-validator uses. Pull request builds stay unsigned. Signing
+starts as soon as this repository can read the secrets below; no code change is
+needed. Until then releases ship an unsigned app and the run shows a warning.
 
 ## Setup (organization admin)
 
@@ -24,7 +24,9 @@ selected repositories. In the organization's **Settings > Secrets and variables
 
 ## Check it
 
-1. Re-run the **Desktop app** workflow on any open pull request.
+1. Run the **Desktop app** workflow by hand (Actions > Desktop app > Run
+   workflow) on any branch, with **Sign and notarize** ticked, or
+   `gh workflow run desktop.yml --ref <branch> -f sign=true`.
 2. The macOS job's log shows `Signing with Developer ID Application: ...` and
    `Notarizing`, which takes a few minutes.
 3. Download the `desktop-macOS` artifact and run:
