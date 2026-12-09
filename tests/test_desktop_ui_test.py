@@ -19,16 +19,18 @@ against a stand-in for the page."""
 from gtfs_garage.desktop import ui_test
 
 
-def test_the_run_stops_at_the_first_failing_step_and_logs_each_result(monkeypatch, tmp_path):
-    log = tmp_path / "ui-test.log"
-    monkeypatch.setenv("GTFS_GARAGE_UI_TEST_LOG", str(log))
+def test_the_run_stops_at_the_first_failing_step_and_says_where_the_page_was(monkeypatch, capsys):
     monkeypatch.setattr(ui_test, "STEP_TIMEOUT_S", 0.3)
-    # A page that never shows the load dialog.
-    result = ui_test.UiTest(window=None, feed="feed.zip", evaluate=lambda script: "" if "location" in script else False)
-    assert result.run() == 1
-    lines = log.read_text().splitlines()
-    assert lines == [f"ui-test: FAILED - the window shows the load dialog: {result.failures[0].split(': ', 1)[1]}"]
-    assert "the interface did not load" in lines[0]
+
+    # A page that never finishes loading.
+    def page(script):
+        return '{"url": "/", "loadDialog": "hidden"}' if "JSON.stringify" in script else False
+
+    assert ui_test.UiTest(window=None, feed="feed.zip", evaluate=page).run() == 1
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("ui-test:")]
+    assert len(lines) == 1
+    assert lines[0].startswith("ui-test: FAILED - the window shows the load dialog: the interface did not load")
+    assert '"loadDialog": "hidden"' in lines[0]
 
 
 def test_an_error_in_a_step_is_reported_as_that_step_failing(capsys):

@@ -137,8 +137,10 @@ if [ "$ui_test" = true ]; then
     log="$BUILD/ui-test.log"
     rm -f "$log"
     status=0
+    # The app writes its own output to the log as well, since on Windows it has
+    # no console; anything printed before it can is appended here.
     GTFS_GARAGE_UI_TEST_LOG="$log" ${runner[@]+"${runner[@]}"} "$binary" \
-        --ui-test "$REPO_ROOT/tests/data/explore-gtfs" >/dev/null 2>&1 || status=$?
+        --ui-test "$REPO_ROOT/tests/data/explore-gtfs" >>"$log" 2>&1 || status=$?
     [ -f "$log" ] && cat "$log" >&2
     [ "$status" = 0 ] || die "the packaged app failed its UI test or did not exit cleanly (exit status $status)"
 fi

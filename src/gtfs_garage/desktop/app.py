@@ -213,6 +213,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.self_test:
         return self_test(args.self_test)
+    if args.ui_test and os.environ.get("GTFS_GARAGE_UI_TEST_LOG"):
+        from gtfs_garage.desktop.ui_test import send_output_to
+
+        send_output_to(os.environ["GTFS_GARAGE_UI_TEST_LOG"])
 
     use_system_certificates()
 

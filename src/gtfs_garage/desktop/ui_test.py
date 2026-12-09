@@ -20,8 +20,10 @@ crashing."""
 
 from __future__ import annotations
 
+import faulthandler
 import json
 import os
+import sys
 import threading
 import time
 from typing import Callable
@@ -31,6 +33,12 @@ STEP_TIMEOUT_S = 60
 WATCHDOG_S = 600
 
 HELPERS = """
+window.__uiTestErrors = window.__uiTestErrors || [];
+if (!window.__uiTestListening) {
+  window.__uiTestListening = true;
+  window.addEventListener('error', (e) => window.__uiTestErrors.push(String(e.message)));
+  window.addEventListener('unhandledrejection', (e) => window.__uiTestErrors.push(String(e.reason)));
+}
 window.__uiTest = {
   el: (s) => document.querySelector(s),
   shown: (s) => { const e = document.querySelector(s);
@@ -57,13 +65,21 @@ class StepFailed(Exception):
 
 
 def report(line: str) -> None:
-    """Print a result line, and append it to GTFS_GARAGE_UI_TEST_LOG when set:
-    on Windows the packaged app has no console to print to."""
     print(f"ui-test: {line}", flush=True)
-    log = os.environ.get("GTFS_GARAGE_UI_TEST_LOG")
-    if log:
-        with open(log, "a", encoding="utf-8") as out:
-            out.write(f"ui-test: {line}\n")
+
+
+def send_output_to(path: str) -> None:
+    """Write everything the app prints - Python output, tracebacks, crash
+    dumps and native output such as Qt's JavaScript console - to `path`. On
+    Windows the packaged app has no console, so it would otherwise be lost."""
+    log = open(path, "a", buffering=1, encoding="utf-8")  # open until the app exits
+    for fd in (1, 2):
+        try:
+            os.dup2(log.fileno(), fd)
+        except OSError:
+            pass
+    sys.stdout = sys.stderr = log
+    faulthandler.enable(log)
 
 
 class UiTest:
@@ -86,7 +102,22 @@ class UiTest:
             except Exception:  # noqa: BLE001 - the page may be between navigations
                 pass
             time.sleep(0.25)
-        raise StepFailed(f"{what} (waited {timeout:.0f}s; page at {self.js('location.search') or '/'})")
+        raise StepFailed(f"{what} (waited {timeout:.0f}s; {self.page_state()})")
+
+    def page_state(self) -> str:
+        """Where the page is and what it shows, for a failure message."""
+        try:
+            return str(
+                self.js(
+                    "JSON.stringify({url: location.pathname + location.search,"
+                    " ready: document.readyState,"
+                    " loadDialog: document.querySelector('[data-el=\"load-overlay\"]')?.className ?? null,"
+                    " errors: window.__uiTestErrors || [],"
+                    " text: (document.body?.innerText || '').replace(/\\s+/g, ' ').slice(0, 300)})"
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - the window may be gone
+            return f"page state unavailable: {exc!r}"
 
     def step(self, name: str, action: Callable[[], None]) -> bool:
         try:
