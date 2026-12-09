@@ -22,7 +22,8 @@
 # On macOS the app is signed when APPLE_SIGNING_IDENTITY names a Developer ID
 # in the keychain, and the disk image is notarized when APPLE_ID, APPLE_TEAM_ID
 # and APPLE_APP_PASSWORD (an app-specific password) are set too. Without them it
-# is unsigned.
+# is unsigned. APPLE_SIGNING_KEYCHAIN names a keychain to sign from that is not
+# in the search list.
 #
 # The environment lives in .venv-desktop, apart from .venv, so PyInstaller and
 # the Linux Qt wheels stay out of the everyday development environment.
@@ -97,10 +98,20 @@ esac
 [ -x "$binary" ] || [ -f "$binary" ] || die "PyInstaller did not produce $binary"
 
 # Signed before the self-test, so the test runs the app as users will get it.
+# Inside out: each library PyInstaller bundled, then the app. `codesign --deep`
+# leaves those libraries without the hardened runtime, and notarization rejects
+# any binary that lacks it.
+sign() {
+    codesign --force --timestamp --options runtime ${keychain_args[@]+"${keychain_args[@]}"} --sign "$APPLE_SIGNING_IDENTITY" "$@"
+}
+keychain_args=()
+if [ -n "${APPLE_SIGNING_KEYCHAIN:-}" ]; then keychain_args=(--keychain "$APPLE_SIGNING_KEYCHAIN"); fi
 if [ "$os" = macos ] && [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
     step "Signing with $APPLE_SIGNING_IDENTITY"
-    codesign --force --deep --timestamp --options runtime \
-        --entitlements packaging/desktop/entitlements.plist --sign "$APPLE_SIGNING_IDENTITY" "$app"
+    find "$app/Contents" -type f ! -path "$binary" -print0 | while IFS= read -r -d '' file; do
+        if file -b "$file" | grep -q "^Mach-O"; then sign "$file"; fi
+    done
+    sign --entitlements packaging/desktop/entitlements.plist "$app"
     codesign --verify --deep --strict "$app"
 fi
 
@@ -123,9 +134,14 @@ case "$os" in
         rm -rf "$staging" && mkdir -p "$staging"
         cp -R "$app" "$staging/"
         ln -s /Applications "$staging/Applications"
-        hdiutil create -quiet -volname "GTFS Garage" -srcfolder "$staging" -ov -format UDZO "$out"
+        # hdiutil fails now and then with "Resource busy"; a retry clears it.
+        for attempt in 1 2 3; do
+            hdiutil create -volname "GTFS Garage" -srcfolder "$staging" -ov -format UDZO "$out" >/dev/null && break
+            [ "$attempt" = 3 ] && die "could not create the disk image"
+            sleep 5
+        done
         if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
-            codesign --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$out"
+            codesign --timestamp ${keychain_args[@]+"${keychain_args[@]}"} --sign "$APPLE_SIGNING_IDENTITY" "$out"
             if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ]; then
                 step "Notarizing (this can take several minutes)"
                 result=$(xcrun notarytool submit "$out" --wait --output-format json \

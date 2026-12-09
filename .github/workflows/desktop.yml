@@ -81,7 +81,6 @@ jobs:
         env:
           CERTIFICATE_P12: ${{ secrets.MACOS_DEVELOPER_ID_APPLICATION_CERTIFICATE_P12_BASE64 }}
           CERTIFICATE_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_APPLICATION_CERTIFICATE_PASSWORD }}
-          CERTIFICATE_NAME: ${{ secrets.MACOS_DEVELOPER_ID_APPLICATION_CERTIFICATE_NAME }}
         run: |
           if [ -z "$CERTIFICATE_P12" ]; then
             echo "::warning::No Apple certificate available to this repository; the macOS build is unsigned."
@@ -97,14 +96,16 @@ jobs:
           rm "$RUNNER_TEMP/certificate.p12"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
           security list-keychains -d user -s "$keychain" login.keychain-db
-          identity="$CERTIFICATE_NAME"
+          # Sign by the identity's SHA-1 so codesign uses this certificate and
+          # nothing depends on how a name secret is spelled.
+          found=$(security find-identity -v -p codesigning "$keychain" | grep "Developer ID Application" | head -1 || true)
+          identity=$(echo "$found" | awk '{print $2}')
           if [ -z "$identity" ]; then
-            identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1)
-          fi
-          if [ -z "$identity" ]; then
-            echo "::error::The certificate holds no Developer ID Application identity."
+            echo "::error::The certificate holds no valid Developer ID Application identity."
+            security find-identity -p codesigning "$keychain"
             exit 1
           fi
+          echo "Found $found"
           echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
 
       - name: Package and self-test
