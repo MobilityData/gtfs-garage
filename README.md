@@ -21,8 +21,7 @@ The full list is in [docs/FEATURES.md](docs/FEATURES.md).
 **Desktop app.** Download it from the
 [latest release](https://github.com/MobilityData/gtfs-garage/releases/latest):
 `.dmg` for macOS (Apple silicon), `.zip` for Windows and `.tar.gz` for Linux.
-It needs nothing else installed. Until the apps are signed, open the macOS app
-the first time from System Settings > Privacy & Security > Open Anyway.
+It needs nothing else installed.
 
 **Python** 3.11 or newer:
 

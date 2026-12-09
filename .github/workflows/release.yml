@@ -296,7 +296,7 @@ jobs:
 
           - PyPI: [gtfs-garage $VERSION](https://pypi.org/project/gtfs-garage/$VERSION/) and [gtfs-garage-core $VERSION](https://pypi.org/project/gtfs-garage-core/$VERSION/)
           - npm: [gtfs-garage-web $UI_VERSION](https://www.npmjs.com/package/gtfs-garage-web/v/$UI_VERSION)
-          - Desktop app: \`GTFS-Garage-$VERSION-macos-arm64.dmg\`, \`-windows-x64.zip\`, \`-linux-x64.tar.gz\` below. Until the apps are signed, open the macOS app the first time from System Settings > Privacy & Security > Open Anyway.
+          - Desktop app: \`GTFS-Garage-$VERSION-macos-arm64.dmg\`, \`-windows-x64.zip\`, \`-linux-x64.tar.gz\` below.
 
           Check a download with \`sha256sum --check --ignore-missing SHA256SUMS\`."
 
