@@ -1,69 +1,81 @@
 # Contributing
 
-## Setup
+Every script under `scripts/` sets up the environment it needs and runs from any
+directory; nothing needs activating first.
+
+## Run it
 
 ```bash
-scripts/run-app.sh --dev            # installs everything, starts with hot reload
-source .venv/bin/activate && pre-commit install   # only needed for pre-commit
+scripts/run-app.sh path/to/feed.zip          # set up, build the interface, start
+scripts/run-app.sh path/to/feed.zip --dev    # hot reload for frontend and Python
 ```
 
-Every script under `scripts/` creates and installs the environment it needs, so
-none of them requires activating anything first, and all of them can be run from
-any directory.
+The built interface (`src/gtfs_garage/web/`) is not in version control; CI
+builds it for pull requests and releases. Frontend commands live in `web/`:
+`yarn dev`, `yarn build`, `yarn typecheck`, `yarn test`.
 
-`run-app.sh` creates the virtual environment, installs the Python and frontend
-dependencies and starts the tool. `--dev` serves the interface with hot reload
-and restarts the API on Python changes, so neither side needs rebuilding while
-you work.
+For an environment by hand, install the core with the package so its exact pin
+is met from the checkout: `pip install -e ./core -e '.[dev]'`.
 
 ## Before opening a pull request
 
 ```bash
-scripts/lint-tests.sh   # flake8 + black, line length 120
+scripts/lint-tests.sh   # flake8 + black, line length 120 (scripts/lint-write.sh fixes)
 scripts/tests.sh        # pytest, branch coverage must stay >= 80%
 ```
 
-If you changed anything under `web/`:
+If you changed `web/`: `cd web && yarn typecheck && yarn test && yarn build`.
+`pre-commit install` runs the lint check on every commit.
+
+## Other checks
+
+| Command | What it checks |
+|---|---|
+| `pytest -m browser` | Map memory in a real Chromium. Needs `pip install -e ./core -e '.[dev,perf]'`, `playwright install chromium` and a built interface. |
+| `scripts/benchmark.sh` | Payload sizes and phase timings on a generated feed. CI compares a pull request with its base. |
+| `scripts/integrations.sh` | Each way the viewer is deployed (standalone, embedded, REST, static Parquet) plus server/browser conformance. `scripts/run-integrations.sh` serves them to look at. |
+| `scripts/check-api.sh` | The generated models match `docs/GtfsGarageAPI.yaml`. |
+
+## Desktop app
 
 ```bash
-cd web && yarn install && yarn typecheck && yarn test && yarn build
+scripts/package-desktop.sh          # build, self-test and package for this computer
+scripts/package-desktop.sh --open   # macOS: open the built app afterwards
 ```
 
-The build output in `src/gtfs_garage/web/` is deliberately not in version
-control. CI builds it for pull requests and releases, so a wheel always ships a
-current interface; from a checkout you build it yourself.
+It does what CI does on each platform and writes
+`build/desktop/release/GTFS-Garage-<version>-<os>-<arch>.<dmg|zip|tar.gz>`.
+The app is `src/gtfs_garage/desktop/`; packaging is `packaging/desktop/`. After
+editing `packaging/desktop/icon/gtfs-garage.svg`, run
+`scripts/build-desktop-icons.sh`.
+
+Releases sign and notarize the macOS app with the `MACOS_*` organization
+secrets it shares with gtfs-validator; pull request builds are unsigned.
 
 ## Conventions
 
 - Commit messages and pull request titles follow
   [Conventional Commits](https://www.conventionalcommits.org/).
-- Nothing under `core/src/gtfs_garage_core/` may import a web framework — that is what
-  lets other projects reuse the query layer. A test enforces it.
+- Nothing under `core/src/gtfs_garage_core/` may import a web framework, so
+  other projects can reuse the query layer. A test enforces it.
 - Every database read takes its own `feed.cursor()`. A shared DuckDB connection
   returns wrong or empty results when requests overlap.
 - New GTFS facts belong in `schema/gtfs.yaml`, not in Python, so the frontend
-  sees them too. `core/src/gtfs_garage_core/data/gtfs-schema.json` is generated from it —
-  edit the YAML, run `scripts/build-schema-json.sh`, and commit both.
-  `scripts/check-schema.sh` validates the schema and checks the two agree; it
-  needs `pip install -e ./core -e '.[schema]'`.
+  sees them too. Edit the YAML, run `scripts/build-schema-json.sh`, and commit
+  both; `scripts/check-schema.sh` (needs `'.[schema]'`) checks they agree.
 
 ## Releasing
 
-The repository publishes two Python packages at one version: `gtfs-garage-core`
-from `core/` (loading, converting and querying, no web server) and
-`gtfs-garage`, which pins the core exactly. Bump `__version__` in both
-`src/gtfs_garage/__init__.py` and `core/src/gtfs_garage_core/__init__.py`, and
-the `gtfs-garage-core==` pin in `pyproject.toml`, to the same version;
-`version-python.yml` refuses a pull request where they differ. The interface
-ships inside the `gtfs-garage` wheel, so a change under `web/src/` needs this
-bump as well as the one to `web/package.json`.
+Bump the version in the pull request; every merge to `main` then releases what
+changed.
 
-Every merge to `main` runs `release.yml`, which builds every file once and then
-publishes what is new: both Python packages to PyPI, the viewer to npm when
-`web/package.json` moved, and a GitHub Release tagged `v<version>` when that
-tag does not exist yet. The release carries the wheels and sdists, the npm
-tarball, `GtfsGarageAPI.yaml`, `gtfs-schema.json` and a `SHA256SUMS` file,
-with notes generated from the merged pull request titles.
+- **Python:** `__version__` in `src/gtfs_garage/__init__.py` and
+  `core/src/gtfs_garage_core/__init__.py`, and the `gtfs-garage-core==` pin in
+  `pyproject.toml`, all to the same version. Needed for changes to the Python
+  code and to `web/src/`, since the wheel ships the interface.
+- **npm:** `version` in `web/package.json`, for changes to the viewer.
 
-For a local environment by hand, install the two together so the pin is met
-from the checkout: `pip install -e ./core -e '.[dev]'`. The scripts do this.
+`release.yml` builds every file once, then publishes both Python packages to
+PyPI, the viewer to npm, and a GitHub Release `v<version>` with the desktop
+apps, the packages, the API spec, the schema and `SHA256SUMS`. CI refuses a
+pull request that needs a bump and lacks one.

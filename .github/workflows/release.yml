@@ -4,9 +4,9 @@ name: Release
 # file is the source of truth: the Python packages and the npm package publish
 # independently, and a Python version with no GitHub Release yet gets one.
 #
-# Every file is built once, in `build`, and the same files go to PyPI, npm and
-# the GitHub Release. A version a registry already has is attached as the
-# registry serves it, so SHA256SUMS always matches what users download.
+# Every file is built once, in `build` and `desktop`, and the same files go to
+# PyPI, npm and the GitHub Release. A version a registry already has is
+# attached as the registry serves it, so SHA256SUMS matches what users download.
 #
 # No concurrency group: GitHub keeps one pending run per group and cancels the
 # rest, which would skip a version. Every step is safe to run twice instead.
@@ -173,7 +173,6 @@ jobs:
             cp npm/*.tgz github/
           fi
           cp docs/GtfsGarageAPI.yaml core/src/gtfs_garage_core/data/gtfs-schema.json github/
-          (cd github && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
 
       - uses: actions/upload-artifact@v7
         with:
@@ -184,10 +183,24 @@ jobs:
             github/
           if-no-files-found: error
 
+  # Only for a GitHub Release: an npm-only release has no new app to ship.
+  desktop:
+    name: Package the desktop app
+    needs: plan
+    if: needs.plan.outputs.github == 'true'
+    uses: ./.github/workflows/desktop.yml
+    with:
+      sign: true
+    secrets: inherit
+
   pypi:
     name: Publish to PyPI
-    needs: [plan, build]
-    if: needs.plan.outputs.pypi == 'true'
+    needs: [plan, build, desktop]
+    # A skipped desktop build is fine (no GitHub Release is due); a failed one
+    # stops publishing, so a version never reaches PyPI without its app.
+    if: >-
+      !cancelled() && needs.plan.outputs.pypi == 'true' && needs.build.result == 'success'
+      && needs.desktop.result != 'failure'
     runs-on: ubuntu-latest
     permissions:
       # Trusted publishing: no API token stored in the repository.
@@ -206,8 +219,10 @@ jobs:
 
   npm:
     name: Publish to npm
-    needs: [plan, build]
-    if: needs.plan.outputs.npm == 'true'
+    needs: [plan, build, desktop]
+    if: >-
+      !cancelled() && needs.plan.outputs.npm == 'true' && needs.build.result == 'success'
+      && needs.desktop.result != 'failure'
     runs-on: ubuntu-latest
     permissions:
       # Trusted publishing
@@ -242,11 +257,12 @@ jobs:
 
   github:
     name: Create the GitHub Release
-    needs: [plan, build, pypi, npm]
+    needs: [plan, build, desktop, pypi, npm]
     # Skipped publish jobs are fine (that package had nothing new); failed ones
     # are not, or the release would list a version the registry does not have.
     if: >-
       !cancelled() && needs.plan.outputs.github == 'true' && needs.build.result == 'success'
+      && needs.desktop.result == 'success'
       && needs.pypi.result != 'failure' && needs.npm.result != 'failure'
     runs-on: ubuntu-latest
     permissions:
@@ -255,6 +271,15 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: release-files
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: desktop-*
+          path: github/
+          merge-multiple: true
+
+      - name: Checksums
+        run: (cd github && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
 
       # Created as a draft and published only once every file is up, so a
       # failed upload leaves a draft the next run finishes rather than a public
@@ -271,6 +296,7 @@ jobs:
 
           - PyPI: [gtfs-garage $VERSION](https://pypi.org/project/gtfs-garage/$VERSION/) and [gtfs-garage-core $VERSION](https://pypi.org/project/gtfs-garage-core/$VERSION/)
           - npm: [gtfs-garage-web $UI_VERSION](https://www.npmjs.com/package/gtfs-garage-web/v/$UI_VERSION)
+          - Desktop app: \`GTFS-Garage-$VERSION-macos-arm64.dmg\`, \`-windows-x64.zip\`, \`-linux-x64.tar.gz\` below. Until the apps are signed, open the macOS app the first time from System Settings > Privacy & Security > Open Anyway.
 
           Check a download with \`sha256sum --check --ignore-missing SHA256SUMS\`."
 

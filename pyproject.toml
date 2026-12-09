@@ -24,7 +24,7 @@ dependencies = [
     # The framework-free core, built from core/ in this repository and released
     # with this package. Pinned exactly: the two are one codebase, and
     # tests/test_core_package.py checks the pin matches both versions.
-    "gtfs-garage-core==0.10.0",
+    "gtfs-garage-core==0.11.0",
     "fastapi~=0.141",
     "python-multipart~=0.0.32",
     # Tours saved from the editor are YAML, checked and kept by the server.
@@ -44,6 +44,17 @@ perf = ["playwright~=1.49"]
 # here rather than named in an error message, so the script can install what it
 # needs instead of telling you to.
 schema = ["linkml~=1.9", "mkdocs~=1.6", "mkdocs-material~=9.5"]
+# Builds the desktop app: pywebview shows the server in a native window and
+# PyInstaller packages it with its own Python. Linux uses pywebview's Qt backend,
+# installed from wheels, so the packaged app carries its own browser engine
+# instead of needing WebKitGTK on the user's machine.
+desktop = [
+    "pywebview~=6.2",
+    "pyinstaller~=6.17",
+    "PyQt6~=6.7; sys_platform == 'linux'",
+    "PyQt6-WebEngine~=6.7; sys_platform == 'linux'",
+    "QtPy~=2.4; sys_platform == 'linux'",
+]
 # Only needed to query a feed from Python; the server extra adds the web UI.
 dev = [
     "black==26.3.1",

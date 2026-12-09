@@ -1,0 +1,122 @@
+name: Desktop app
+
+# Packages the desktop app on macOS, Windows and Linux with
+# scripts/package-desktop.sh - the same script as a local build - and runs each
+# packaged app's self-test. On a pull request the files are kept for a week so
+# reviewers can try them; release.yml calls this to attach them to a release.
+#
+# The macOS app is signed and notarized only for a release, or a manual run
+# with "sign" ticked to try signing on a branch.
+# Pull request builds are unsigned.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "core/**"
+      - "web/**"
+      - "packaging/**"
+      - "pyproject.toml"
+      - "scripts/package-desktop.sh"
+      - ".github/workflows/desktop.yml"
+  workflow_call:
+    inputs:
+      sign:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: Sign and notarize the macOS app
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS arm64
+            runner: macos-15
+          - name: Windows x64
+            runner: windows-latest
+          # The oldest supported Ubuntu, so the bundled libraries' glibc
+          # requirement is one most distributions meet.
+          - name: Linux x64
+            runner: ubuntu-22.04
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: yarn
+          cache-dependency-path: web/yarn.lock
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      # PyInstaller imports PyQt6's WebEngine while collecting it, which loads
+      # these system libraries even though nothing is displayed.
+      - name: Install the Qt runtime libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libnss3 libasound2
+
+      # The Developer ID certificate and notarization login are organization
+      # secrets shared with gtfs-validator.
+      - name: Import the signing certificate
+        if: runner.os == 'macOS' && inputs.sign
+        env:
+          CERTIFICATE_P12: ${{ secrets.MACOS_DEVELOPER_ID_APPLICATION_CERTIFICATE_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_APPLICATION_CERTIFICATE_PASSWORD }}
+          CERTIFICATE_NAME: ${{ secrets.MACOS_DEVELOPER_ID_APPLICATION_CERTIFICATE_NAME }}
+        run: |
+          if [ -z "$CERTIFICATE_P12" ]; then
+            echo "::warning::No Apple certificate available to this repository; the macOS build is unsigned."
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -hex 16)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity="$CERTIFICATE_NAME"
+          if [ -z "$identity" ]; then
+            identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1)
+          fi
+          if [ -z "$identity" ]; then
+            echo "::error::The certificate holds no Developer ID Application identity."
+            exit 1
+          fi
+          echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      - name: Package and self-test
+        env:
+          APPLE_ID: ${{ inputs.sign && secrets.MACOS_NOTARIZATION_USERNAME || '' }}
+          APPLE_TEAM_ID: ${{ inputs.sign && secrets.MACOS_NOTARIZATION_TEAM_ID || '' }}
+          APPLE_APP_PASSWORD: ${{ inputs.sign && secrets.MACOS_NOTARIZATION_PASSWORD || '' }}
+        run: scripts/package-desktop.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ runner.os }}
+          path: build/desktop/release/*
+          if-no-files-found: error
+          retention-days: 7
