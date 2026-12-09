@@ -85,10 +85,25 @@ def fetch(url: str) -> bytes:
         return b""
 
 
+def use_system_certificates() -> bool:
+    """Verify HTTPS (update checks, feeds loaded by URL) with the operating
+    system's trust store. A packaged Python otherwise looks for certificates
+    where the build machine kept them, and every HTTPS request fails."""
+    try:
+        import truststore
+    except ImportError:
+        return False
+    truststore.inject_into_ssl()
+    return True
+
+
 def self_test(feed: str) -> int:
     """Serve `feed` from this build and check the interface and the data answer,
     without opening a window. CI runs this against every packaged app."""
     failures = []
+    # Only the packaged app must have it; a development install may not.
+    if not use_system_certificates() and getattr(sys, "frozen", False):
+        failures.append("HTTPS cannot use the system's certificates in this build")
     if not frontend_is_built():
         failures.append("the interface is missing from this build")
     with tempfile.TemporaryDirectory(prefix="gtfs-garage-self-test-") as workdir:
@@ -173,6 +188,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.self_test:
         return self_test(args.self_test)
+
+    use_system_certificates()
 
     import webview
     from webview.menu import Menu, MenuAction, MenuSeparator

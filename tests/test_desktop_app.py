@@ -43,3 +43,12 @@ def test_self_test_runs_without_opening_a_window(monkeypatch):
     monkeypatch.setattr(app, "self_test", lambda feed: seen.append(feed) or 0)
     assert app.main(["--self-test", MINI_FEED]) == 0
     assert seen == [MINI_FEED]
+
+
+def test_a_packaged_build_that_cannot_use_the_system_certificates_fails_its_self_test(monkeypatch, capsys):
+    # A packaged Python looks for certificates where the build machine kept
+    # them, so without the system's own every HTTPS request fails for users.
+    monkeypatch.setattr(app, "use_system_certificates", lambda: False)
+    monkeypatch.setattr(app.sys, "frozen", True, raising=False)
+    assert app.self_test(MINI_FEED) == 1
+    assert "system's certificates" in capsys.readouterr().err
