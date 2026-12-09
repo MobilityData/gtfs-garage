@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -178,10 +179,34 @@ def allow_folder_inputs_on_macos() -> None:
             handler(panel.URLs() if panel.runModal() == AppKit.NSModalResponseOK else None)
 
 
+def exit_cleanly_on_quit_on_macos(cleanup) -> object:
+    """Quitting a macOS app (Cmd-Q, Quit in the Dock) ends in AppKit calling C
+    `exit()` without returning to Python. `exit()` then runs DuckDB's C++
+    destructors after the interpreter is gone, which aborts, and macOS reports
+    that the app quit unexpectedly. AppKit announces the quit just before, so
+    clean up then and leave without running those destructors.
+
+    `cleanup` returns the exit code. Returns the observer, which must be kept
+    alive."""
+    import AppKit
+
+    def will_terminate(_notification) -> None:
+        code = cleanup()
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code or 0)
+
+    return AppKit.NSNotificationCenter.defaultCenter().addObserverForName_object_queue_usingBlock_(
+        AppKit.NSApplicationWillTerminateNotification, None, None, will_terminate
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="gtfs-garage-desktop", description="GTFS Garage in its own window.")
     parser.add_argument("feed", nargs="?", help="GTFS zip file or extracted folder to open.")
     parser.add_argument("--self-test", metavar="FEED", help="serve FEED without a window, check it and exit")
+    # Opens the real window, clicks through it and exits with the result; CI runs it.
+    parser.add_argument("--ui-test", metavar="FEED", help=argparse.SUPPRESS)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     # Older macOS passes a -psn_ argument to apps opened from Finder.
     args, _ = parser.parse_known_args(argv)
@@ -196,7 +221,20 @@ def main(argv: list[str] | None = None) -> int:
 
     if sys.platform == "darwin":
         allow_folder_inputs_on_macos()
-    server, thread, url = start_server(args.feed)
+    # A UI test starts from an empty workdir, so the load dialog opens and the
+    # user's own feeds are untouched.
+    workdir = tempfile.mkdtemp(prefix="gtfs-garage-ui-test-") if args.ui_test else None
+    server, thread, url = start_server(None if args.ui_test else args.feed, workdir=workdir)
+    exit_code = 0
+
+    def shut_down() -> int:
+        stop_server(server, thread)
+        if workdir:
+            shutil.rmtree(workdir, ignore_errors=True)
+        return exit_code
+
+    if sys.platform == "darwin":
+        quit_observer = exit_cleanly_on_quit_on_macos(shut_down)  # noqa: F841
     window = webview.create_window(f"{TITLE} {__version__}", url, width=1400, height=900, min_size=(900, 600))
 
     def alert(message: str) -> None:
@@ -248,11 +286,27 @@ def main(argv: list[str] | None = None) -> int:
         ]
 
     icon = resources.files("gtfs_garage.desktop").joinpath("gtfs-garage.png")
+    if args.ui_test:
+        from gtfs_garage.desktop import ui_test
+
+        def close(code: int) -> None:
+            nonlocal exit_code
+            exit_code = code
+            if sys.platform == "darwin":
+                # Quit as Cmd-Q does, the path that used to crash.
+                import AppKit
+
+                AppKit.NSApp.performSelectorOnMainThread_withObject_waitUntilDone_("terminate:", None, False)
+            else:
+                window.destroy()
+
+        ui_test.start(window, args.ui_test, close)
+
     try:
         webview.start(menu=menu, icon=str(icon))
     finally:
-        stop_server(server, thread)
-    return 0
+        shut_down()
+    return exit_code
 
 
 if __name__ == "__main__":

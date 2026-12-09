@@ -13,6 +13,9 @@
 # Options:
 #   --skip-frontend   : Use the interface already in src/gtfs_garage/web. (optional)
 #   --no-self-test    : Do not run the packaged app's self-test. (optional)
+#   --ui-test         : Also open the packaged app's window, click through it,
+#                       close it and fail if it crashes. Uses xvfb-run on Linux
+#                       without a display. (optional)
 #   --open            : Open the built app when done (macOS only). (optional)
 #   --help            : Display this help content.
 #
@@ -42,13 +45,15 @@ die() { printf "${RED}error:${NC} %s\n" "$1" >&2; exit 1; }
 
 skip_frontend=false
 self_test=true
+ui_test=false
 open_app=false
 while [ $# -gt 0 ]; do
     case "$1" in
         --skip-frontend) skip_frontend=true ;;
         --no-self-test) self_test=false ;;
+        --ui-test) ui_test=true ;;
         --open) open_app=true ;;
-        --help) sed -n '3,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --help) awk 'NR > 2 && /^#/ { sub(/^# ?/, ""); print; next } NR > 2 { exit }' "$0"; exit 0 ;;
         *) die "unknown option: $1 (see --help)" ;;
     esac
     shift
@@ -118,6 +123,24 @@ fi
 if [ "$self_test" = true ]; then
     step "Self-testing the packaged app"
     "$binary" --self-test "$REPO_ROOT/tests/data/mini-gtfs" || die "the packaged app failed its self-test"
+fi
+
+# A crash while closing shows only in the exit status, so a run whose steps all
+# passed still fails if the app does not exit cleanly.
+if [ "$ui_test" = true ]; then
+    step "UI-testing the packaged app"
+    runner=()
+    if [ "$os" = linux ] && [ -z "${DISPLAY:-}" ]; then
+        command -v xvfb-run >/dev/null 2>&1 || die "the UI test needs a display or xvfb-run"
+        runner=(xvfb-run -a -s "-screen 0 1600x1000x24")
+    fi
+    log="$BUILD/ui-test.log"
+    rm -f "$log"
+    status=0
+    GTFS_GARAGE_UI_TEST_LOG="$log" ${runner[@]+"${runner[@]}"} "$binary" \
+        --ui-test "$REPO_ROOT/tests/data/explore-gtfs" >/dev/null 2>&1 || status=$?
+    [ -f "$log" ] && cat "$log" >&2
+    [ "$status" = 0 ] || die "the packaged app failed its UI test or did not exit cleanly (exit status $status)"
 fi
 
 # The updater picks its download by this suffix, so both come from one place.
