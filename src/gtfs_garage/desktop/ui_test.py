@@ -80,6 +80,7 @@ def send_output_to(path: str) -> None:
             pass
     sys.stdout = sys.stderr = log
     faulthandler.enable(log)
+    report("the app started")
 
 
 class UiTest:

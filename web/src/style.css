@@ -257,6 +257,7 @@
 }
 
 .gtfs-viewer [data-el="map"] { position: absolute; inset: 0; }
+.gtfs-viewer [data-el="map"].map-unavailable { display: flex; align-items: center; justify-content: center; padding: 1rem; text-align: center; color: var(--muted); }
 
 .gtfs-viewer [data-el="filter-bar"] {
   display: flex;

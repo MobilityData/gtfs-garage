@@ -367,6 +367,31 @@ function canDrawShapes(source: ViewerSource): boolean {
   return source.drawsGeometry !== false;
 }
 
+/**
+ * The map, or nothing when it cannot be drawn. MapLibre needs WebGL, which
+ * some computers lack (virtual machines, old or blocklisted graphics); the rest
+ * of the viewer works without it, so it starts anyway and the pane says why it
+ * is empty.
+ */
+async function createMap(
+  part: MapPart | undefined,
+  dom: Dom,
+  state: AppState,
+  source: ViewerSource,
+  basemap?: string | null,
+): Promise<MapHandle | undefined> {
+  if (!part) return undefined;
+  try {
+    return await part.create(dom, state, source, basemap);
+  } catch (error) {
+    console.error("The map could not be created:", error);
+    const pane = dom.el("map");
+    pane.classList.add("map-unavailable");
+    pane.textContent = "The map cannot be shown: this computer's graphics do not support WebGL.";
+    return undefined;
+  }
+}
+
 export async function mount(root: Element, options: ViewerOptions = {}): Promise<Viewer> {
   const parts: ViewerParts = { ...EMBEDDED, ...options.parts, map: Boolean(options.map) };
   const studio = options.studio === true;
@@ -410,7 +435,7 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
   // A vector style has to be fetched before the map is constructed, and which
   // one is a server setting unless the host names it.
   const basemap = options.basemap ?? config?.basemap;
-  const map = await options.map?.create(dom, state, source, basemap);
+  const map = await createMap(options.map, dom, state, source, basemap);
   map?.restoreVisibility();
 
   // Files mode keeps the map on what the view selects; see FilesMap. Only

@@ -133,15 +133,25 @@ if [ "$ui_test" = true ]; then
     if [ "$os" = linux ] && [ -z "${DISPLAY:-}" ]; then
         command -v xvfb-run >/dev/null 2>&1 || die "the UI test needs a display or xvfb-run"
         runner=(xvfb-run -a -s "-screen 0 1600x1000x24")
+        # Chromium blocklists the software renderer a virtual display has, which
+        # leaves the map without WebGL.
+        export QTWEBENGINE_CHROMIUM_FLAGS="${QTWEBENGINE_CHROMIUM_FLAGS:-} --ignore-gpu-blocklist"
     fi
     log="$BUILD/ui-test.log"
     rm -f "$log"
-    status=0
     # The app writes its own output to the log as well, since on Windows it has
     # no console; anything printed before it can is appended here.
-    GTFS_GARAGE_UI_TEST_LOG="$log" ${runner[@]+"${runner[@]}"} "$binary" \
-        --ui-test "$REPO_ROOT/tests/data/explore-gtfs" >>"$log" 2>&1 || status=$?
+    app_log=$log
+    [ "$os" = windows ] && app_log=$(cygpath -w "$log")
+    export GTFS_GARAGE_UI_TEST_LOG="$app_log"
+    status=0
+    ${runner[@]+"${runner[@]}"} "$binary" --ui-test "$REPO_ROOT/tests/data/explore-gtfs" >>"$log" 2>&1 || status=$?
+    unset GTFS_GARAGE_UI_TEST_LOG
     [ -f "$log" ] && cat "$log" >&2
+    if [ "$status" != 0 ] && [ "$os" = windows ]; then
+        # A process that dies in native code leaves its reason in the event log.
+        wevtutil qe Application //c:5 //rd:true //f:text //q:"*[System[(Level=1 or Level=2)]]" >&2 || true
+    fi
     [ "$status" = 0 ] || die "the packaged app failed its UI test or did not exit cleanly (exit status $status)"
 fi
 
