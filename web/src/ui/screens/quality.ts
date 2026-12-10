@@ -9,6 +9,11 @@
  *
  * The report never leaves the browser. It is read from a file the reader picks
  * and kept for the session under the feed's name; see `quality/store.ts`.
+ *
+ * Where the host or the source offers a `ValidationPort`, the screen can also
+ * run the validator: a Validate button, a download the reader agrees to first
+ * where one is needed, and the run's progress. The finished run's report is
+ * read like any other. See `validation/session.ts`.
  */
 
 import { loadCatalog, sampleText, type Catalog, type NoticeDescription } from "../../quality/catalog";
@@ -16,6 +21,8 @@ import { renderDescription } from "../../quality/description";
 import type { GuideOrigin } from "../../quality/guide-store";
 import { compareWithFeed, matches, ReportError, type ReportNotice, type ValidationReport } from "../../quality/report";
 import type { TableInfo, ViewerSource } from "../../sources/types";
+import { progressText, type ValidationSession } from "../../validation/session";
+import { formatBytes } from "../feed-metrics";
 import { action, append, node, section, stat } from "../html";
 import type { Screen, ScreenContext } from "./types";
 
@@ -43,6 +50,8 @@ export interface QualityContext {
   edit?(code: string, sample: number, prefer?: "report" | "demo"): void;
   /** Play a notice's tour on a demo feed that raises it, without opening the editor. Only where tours are written. */
   play?(code: string, demoId: string): void;
+  /** Running the validator, where the host or the source offers it. Without it, reports are only read. */
+  validation?: ValidationSession;
 }
 
 const SEVERITIES = ["ERROR", "WARNING", "INFO", "SYSTEM_ERROR"] as const;
@@ -88,6 +97,78 @@ function editButton(quality: QualityContext, code: string, origin: GuideOrigin, 
 
 function count(n: number, noun: string): string {
   return `${n.toLocaleString("en")} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+// --------------------------------------------------------------- validating
+
+function button(text: string, onClick: () => void, primary = false, title?: string): HTMLButtonElement {
+  const element = node("button", { class: primary ? "primary" : undefined, title, text }) as HTMLButtonElement;
+  element.addEventListener("click", onClick);
+  return element;
+}
+
+/**
+ * What the reader can do about validating the dataset shown, or null when
+ * nothing is offered. Nothing downloads until the reader presses a button
+ * that says how much it fetches.
+ */
+export function validationPanel(session: ValidationSession | undefined, hasReport: boolean): HTMLElement | null {
+  if (!session) return null;
+  const view = session.view();
+  const row = (children: (Node | string | null)[], className = "quality-validate") => node("div", { class: className }, children);
+
+  switch (view.kind) {
+    case "off":
+      return null;
+    case "checking":
+      return row([node("span", { class: "explore-hint", text: "Checking whether this dataset can be validated…" })]);
+    case "needs-install":
+      return row([
+        node("span", {
+          class: "explore-hint",
+          text: `Validating needs ${view.what}: a ${formatBytes(view.bytes)} download, once. It is kept for later runs.`,
+        }),
+        button("Download and validate", () => void session.install(true), true),
+      ]);
+    case "ready": {
+      const upgrade = view.upgrade
+        ? [
+            node("span", {
+              class: "explore-hint",
+              text: `gtfs-validator ${view.upgrade.version} is available (${formatBytes(view.upgrade.bytes)}).`,
+            }),
+            button("Upgrade", () => void session.install(false), false, `Download gtfs-validator ${view.upgrade.version}`),
+          ]
+        : [];
+      return row([
+        button(
+          hasReport ? "Validate again" : "Validate this dataset",
+          () => void session.validate(),
+          !hasReport,
+          `Run gtfs-validator ${view.validatorVersion} on this dataset`,
+        ),
+        ...upgrade,
+      ]);
+    }
+    case "installing":
+    case "running":
+      return row([
+        node("span", { class: "explore-hint", "data-el": "validation-progress", text: progressText(view) }),
+        button("Cancel", () => session.cancel()),
+      ]);
+    case "failed":
+      return row([
+        node("span", { class: "explore-error", text: view.message }),
+        button("Try again", () => void (view.retry === "install" ? session.install(true) : session.validate())),
+      ]);
+  }
+}
+
+/** An empty-state screen with the validation panel under its title. */
+function withValidation(screen: HTMLElement, quality: QualityContext): HTMLElement {
+  const panel = validationPanel(quality.validation, false);
+  if (panel) screen.querySelector("h2")?.after(panel);
+  return screen;
 }
 
 // ------------------------------------------------------------------ loading
@@ -195,6 +276,7 @@ function header(report: ValidationReport, quality: QualityContext, catalog: Cata
 
   return node("div", { class: "quality-header" }, [
     node("div", { class: "quality-title" }, [node("h2", { text: "Quality" }), replace]),
+    validationPanel(quality.validation, true),
     node("p", { class: "explore-hint", text: facts.join(" · ") }),
     matches(comparison)
       ? node("p", { class: "explore-hint", text: "The files and counts in the report match the open feed." })
@@ -435,7 +517,7 @@ export function renderQuality(catalog: Catalog, context: ScreenContext, argument
   const quality = context.quality;
   if (!quality) return node("div", { class: "explore-error", text: "This viewer was mounted without a Quality context." });
   const report = quality.report();
-  if (!report) return quality.upload === false ? noReport(quality) : loader(quality);
+  if (!report) return withValidation(quality.upload === false ? noReport(quality) : loader(quality), quality);
   return argument ? renderDetail(argument, report, catalog, context, quality) : renderList(report, catalog, context, quality);
 }
 

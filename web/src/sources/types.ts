@@ -16,6 +16,7 @@
 
 import type { components } from "./api.gen";
 import type { NdjsonMessage } from "./ndjson";
+import type { ValidationPort } from "../validation/port";
 
 type Schemas = components["schemas"];
 
@@ -85,6 +86,12 @@ export interface ViewerSource extends GtfsSource {
     signal?: AbortSignal,
   ): Promise<void>;
   config?(): Promise<AppConfig>;
+  /**
+   * Running gtfs-validator on the feed the source serves, if its backend can.
+   * Used by the Quality section when the host passes no
+   * `QualityOptions.validation` of its own.
+   */
+  validation?: ValidationPort;
   /**
    * The directory the source writes into, if it has one.
    *

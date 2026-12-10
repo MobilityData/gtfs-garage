@@ -14,6 +14,15 @@ import { mount, type Viewer, type ViewerOptions } from "./mount";
 import type { ViewerTheme } from "./theme";
 
 export type { ViewerOptions, Viewer, ViewerParts, ViewerSource, GtfsSource } from "./mount";
+export type {
+  QualityOptions,
+  ValidationEvents,
+  ValidationOptions,
+  ValidationPort,
+  ValidationProgress,
+  ValidationRun,
+  ValidationStatus,
+} from "./mount";
 export type { ThemeMode, ThemeTokens, ViewerTheme } from "./theme";
 
 /**
