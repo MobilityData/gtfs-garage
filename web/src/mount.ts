@@ -30,6 +30,8 @@ import { TableView } from "./ui/table";
 import { QualityAssistant } from "./quality/assistant";
 import type { CustomAction } from "./quality/actions";
 import { QualityStore } from "./quality/store";
+import type { ValidationPort } from "./validation/port";
+import { progressText, ValidationSession } from "./validation/session";
 import { TourSession } from "./quality/session";
 import { GuideLibrary, guideStoreFor, LocalGuideStore, moveBrowserTours } from "./quality/guide-store";
 import { handOver, parseHandedOver, takeHandOver } from "./quality/hand-over";
@@ -117,6 +119,15 @@ export {
 /** For a host adding actions of its own to the Quality guides. */
 export type { ActionContext, CustomAction } from "./quality/actions";
 export { parseReport, type ValidationReport } from "./quality/report";
+/** For a host that runs gtfs-validator itself; see `QualityOptions.validation`. */
+export type {
+  ValidationEvents,
+  ValidationOptions,
+  ValidationPort,
+  ValidationProgress,
+  ValidationRun,
+  ValidationStatus,
+} from "./validation/port";
 /** The helpers a host's own screen can build on, rather than reimplement. */
 export { action, append, node, section, stat } from "./ui/html";
 
@@ -200,6 +211,12 @@ export interface QualityOptions {
    * run code, and only code the host supplied.
    */
   actions?: Record<string, CustomAction>;
+  /**
+   * Running gtfs-validator on the dataset shown, through the host's own
+   * backend. Defaults to the source's `validation`, if it has one. Without
+   * either, the screen reads reports only. See `ValidationPort`.
+   */
+  validation?: ValidationPort;
 }
 
 /** The screens a viewer offers: Quality only with the section on, Tours only where tours are written. */
@@ -210,10 +227,16 @@ export function enabledScreens(screens: Screen[], quality: boolean, editTours: b
 /** `ViewerOptions.quality` with its defaults filled in, or null when the section is off. */
 export function qualitySettings(
   quality: ViewerOptions["quality"],
-): (Required<Pick<QualityOptions, "tours" | "upload">> & Pick<QualityOptions, "report" | "actions">) | null {
+): (Required<Pick<QualityOptions, "tours" | "upload">> & Pick<QualityOptions, "report" | "actions" | "validation">) | null {
   if (!quality) return null;
   const given = quality === true ? {} : quality;
-  return { tours: given.tours ?? true, upload: given.upload ?? true, report: given.report, actions: given.actions };
+  return {
+    tours: given.tours ?? true,
+    upload: given.upload ?? true,
+    report: given.report,
+    actions: given.actions,
+    validation: given.validation,
+  };
 }
 
 /**
@@ -477,6 +500,15 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
   // Built before the navigator, which needs it in its first callback; the
   // assistant itself is built once the map and the table exist.
   const qualityStore = new QualityStore();
+  // Running the validator: the host's port, else the source's. Not in the
+  // studio, which reads demo reports and the server's, never runs one.
+  const validation = new ValidationSession(quality && !studio ? (quality.validation ?? home.validation) : undefined, {
+    // A host that supplies the report decides which one is shown.
+    loadLatest: quality?.report === undefined,
+    onReport: (report) => {
+      qualityStore.load(report, "report.json");
+    },
+  });
   let assistant: QualityAssistant | undefined;
   // Tours saved from the editor, over the ones the catalog ships: in the
   // workdir when there is a server, else in this browser.
@@ -780,6 +812,7 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
       : undefined,
     upload: quality?.upload ?? true,
     pending: () => reportPending,
+    validation: validation.offered ? validation : undefined,
     tables: () => state.tables,
     origin: (code) => guideLibrary.origin(code),
     edit: editTours
@@ -878,6 +911,18 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
   const unsubscribeReport = qualityStore.subscribe(() => {
     if (!destroyed && state.view.screen === "quality") void screenPane.show(state.view);
   });
+  // So does validating: a new state redraws the screen, while a progress
+  // reading only rewrites its line, so a long list of findings is not drawn
+  // again on every poll.
+  const unsubscribeValidation = validation.subscribe((view, changed) => {
+    if (destroyed || state.view.screen !== "quality") return;
+    if (changed) {
+      void screenPane.show(state.view);
+      return;
+    }
+    const line = root.querySelector<HTMLElement>('[data-el="validation-progress"]');
+    if (line && (view.kind === "running" || view.kind === "installing")) line.textContent = progressText(view);
+  });
   // So does a tour saved, or the saved tours read for the first time; and
   // Tours lists them all.
   guideLibrary.subscribe(() => {
@@ -974,6 +1019,7 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
     // this session read for this feed.
     qualityStore.useFeed(data.source);
     void loadGivenReport();
+    void validation.open();
     if (data.metrics) optionsMenu?.showMetrics(data.metrics, clientMs);
     state.tables = data.tables;
     // Narrowed per feed rather than per mount: the source is what decides, and
@@ -1041,6 +1087,8 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
     destroy() {
       navigator.destroy();
       unsubscribeReport();
+      unsubscribeValidation();
+      validation.close();
       guideLibrary.close();
       assistant?.destroy();
       map?.destroy();

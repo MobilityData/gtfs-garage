@@ -328,3 +328,21 @@ the session under the feed's name so a reload or a link to a step does not ask
 for it again. A host that already has the report passes it as `report` to
 `mount`. The screen says when the report's files or counts do not match the
 open feed, because a report belongs to one version of a dataset.
+
+## Validating
+
+Where the viewer can run gtfs-validator, the Quality screen offers it: the
+local application with `--quality`, or a host that passes a `ValidationPort`
+(see [INTEGRATION.md](INTEGRATION.md#running-validations)). The screen then has
+these states:
+
+| State | What it shows |
+|---|---|
+| Not offered | The report only, as above. Also for a dataset that cannot be validated here, such as a published one. |
+| Needs a download | What validating needs and its size, with **Download and validate**. Nothing is fetched before the reader presses it. |
+| Ready | **Validate this dataset**, or **Validate again** beside a report; **Upgrade** when a newer validator is available. |
+| Running | The run's progress, with **Cancel**. |
+| Failed | Why, with **Try again**. |
+
+A finished run's report is read like a loaded one. Opening another dataset
+stops a run of the last one, and its report is never shown for the new one.

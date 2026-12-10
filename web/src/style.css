@@ -1630,6 +1630,10 @@
 .gtfs-viewer .quality-header p { margin: 4px 0; }
 .gtfs-viewer .quality-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 2px; }
 .gtfs-viewer .quality-title h2 { margin: 0; }
+/* Validating: one row of a line and its buttons, under the title. */
+.gtfs-viewer .quality-validate { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0; }
+.gtfs-viewer .quality-validate .explore-hint { margin: 0; }
+.gtfs-viewer .quality-validate .explore-error { margin: 0; padding: 0; color: var(--sev-err); }
 .gtfs-viewer .quality-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 .gtfs-viewer h2.quality-code { font-size: 16px; }
 .gtfs-viewer .quality-mismatch {

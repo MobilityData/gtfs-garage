@@ -113,6 +113,7 @@ runs only.
 | `report` | none | The dataset's gtfs-validator report: parsed JSON, its text, or a function returning a promise of either. A function resolving to `null` means the dataset has no report. |
 | `upload` | true | Whether the reader can open a report file. With `false`, a dataset with no report shows "No validation report found for this dataset." |
 | `actions` | none | Handlers for `custom` actions in tours, by name. The only way a tour runs code, and only code you supplied. |
+| `validation` | the source's `validation` | A `ValidationPort`: run gtfs-validator on the dataset shown, through your own backend. Without one, the screen reads reports only. See [Running validations](#running-validations). |
 
 ```ts
 mount(root, {
@@ -634,3 +635,98 @@ Three things to get right on your side, none of them obvious:
   *Parquet* size by `bytes` where version 2 means the source file's, so the
   reader branches on `version` and leaves version 1's sizes out rather than
   showing them under headings that would misdescribe them.
+
+## Running validations
+
+The Quality screen reads a report. Give it a `ValidationPort` and it can also
+ask for one: a **Validate** button, the run's progress with a **Cancel**, and the
+finished run's report read like any other. The viewer never knows what runs the
+validator. The local application runs the jar on the same machine; your host
+runs it wherever it likes.
+
+```ts
+import type { ValidationPort } from "gtfs-garage-web";
+
+interface ValidationPort {
+  status(): Promise<ValidationStatus>;
+  run(options: { countryCode?: string }, events?: { onProgress?, signal? }): Promise<ValidationRun>;
+  runs?(): Promise<ValidationRun[]>;
+  report(runId: string): Promise<{ report: unknown; htmlUrl?: string }>;
+  install?(events?: { onProgress?, signal? }): Promise<void>;
+}
+```
+
+A port speaks for the dataset the viewer shows, so bind it to that dataset
+when you build it. The viewer asks `status()` each time a dataset opens:
+
+| `status()` answers | The screen shows |
+|---|---|
+| `{state: "ready", validatorVersion}` | **Validate this dataset**, or **Validate again** beside a report. |
+| `{state: "not-available"}` | Nothing more than today: the report you supplied, or none. Use it for a dataset whose report is fixed, such as a published one. |
+| `{state: "needs-install", what, bytes}` | What validating needs and how large the download is, with **Download and validate**. `install()` is called only after the reader presses it. |
+| `ready` with `upgrade: {version, bytes}` | An **Upgrade** button beside Validate, which calls `install()`. |
+
+`run()` resolves when the run has finished. A run the validator could not
+complete resolves with `status: "error"` and an `error` the screen shows as is,
+with **Try again**. Reject only when the run could not be started or followed,
+and with an `AbortError` once `signal` fires: the reader pressed Cancel, or the
+viewer went away. Report progress through `onProgress` with a `phase` of
+`queued`, `downloading` (bytes in `done` and `total`), `validating` or
+`saving`.
+
+With a `report` option as well, your report is shown when the dataset opens.
+Without one, the viewer shows the newest successful run from `runs()`, if
+there is one. A finished run's report replaces what is shown.
+
+A minimal adapter over a host's own HTTP API, polling a run until it ends:
+
+```ts
+function validationPort(datasetId: string): ValidationPort {
+  const api = `/v1/datasets/${datasetId}/validations`;
+  const wait = (ms: number, signal?: AbortSignal) =>
+    new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(resolve, ms);
+      signal?.addEventListener("abort", () => {
+        clearTimeout(timer);
+        reject(new DOMException("Aborted", "AbortError"));
+      });
+    });
+
+  return {
+    status: async () => ({ state: "ready", validatorVersion: "latest" }),
+    run: async (options, events) => {
+      const started = await fetch(api, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ country_code: options.countryCode }),
+        signal: events?.signal,
+      });
+      if (!started.ok) throw new Error("The validation could not be started.");
+      let run = await started.json();
+      while (run.status === "queued" || run.status === "running") {
+        events?.onProgress?.({ phase: run.status === "queued" ? "queued" : "validating" });
+        await wait(2000, events?.signal);
+        run = await (await fetch(`${api}/${run.id}`, { signal: events?.signal })).json();
+      }
+      return {
+        id: run.id,
+        validatorVersion: run.validator_version,
+        backend: "host",
+        status: run.status === "ready" ? "success" : "error",
+        startedAt: run.started_at,
+        durationMs: run.duration_ms,
+        error: run.error,
+      };
+    },
+    report: async (runId) => {
+      const run = await (await fetch(`${api}/${runId}`)).json();
+      return { report: await (await fetch(run.report_url)).json(), htmlUrl: run.html_url };
+    },
+  };
+}
+
+mountDataset(root, { dataset, quality: { upload: false, validation: validationPort(datasetId) } });
+```
+
+Leave `validation` out for datasets that cannot be validated, or answer
+`not-available` for them: either way they keep only the report you supply.
