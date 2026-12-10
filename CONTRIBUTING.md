@@ -41,6 +41,7 @@ If you changed `web/`: `cd web && yarn typecheck && yarn test && yarn build`.
 ```bash
 scripts/package-desktop.sh          # build, self-test and package for this computer
 scripts/package-desktop.sh --open   # macOS: open the built app afterwards
+scripts/package-desktop.sh --ui-test  # also open its window, click through it and quit, as CI does
 ```
 
 It does what CI does on each platform and writes

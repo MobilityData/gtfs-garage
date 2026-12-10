@@ -13,6 +13,9 @@
 # Options:
 #   --skip-frontend   : Use the interface already in src/gtfs_garage/web. (optional)
 #   --no-self-test    : Do not run the packaged app's self-test. (optional)
+#   --ui-test         : Also open the packaged app's window, click through it,
+#                       close it and fail if it crashes. Uses xvfb-run on Linux
+#                       without a display. (optional)
 #   --open            : Open the built app when done (macOS only). (optional)
 #   --help            : Display this help content.
 #
@@ -42,13 +45,15 @@ die() { printf "${RED}error:${NC} %s\n" "$1" >&2; exit 1; }
 
 skip_frontend=false
 self_test=true
+ui_test=false
 open_app=false
 while [ $# -gt 0 ]; do
     case "$1" in
         --skip-frontend) skip_frontend=true ;;
         --no-self-test) self_test=false ;;
+        --ui-test) ui_test=true ;;
         --open) open_app=true ;;
-        --help) sed -n '3,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --help) awk 'NR > 2 && /^#/ { sub(/^# ?/, ""); print; next } NR > 2 { exit }' "$0"; exit 0 ;;
         *) die "unknown option: $1 (see --help)" ;;
     esac
     shift
@@ -118,6 +123,48 @@ fi
 if [ "$self_test" = true ]; then
     step "Self-testing the packaged app"
     "$binary" --self-test "$REPO_ROOT/tests/data/mini-gtfs" || die "the packaged app failed its self-test"
+fi
+
+# A crash while closing shows only in the exit status, so a run whose steps all
+# passed still fails if the app does not exit cleanly.
+if [ "$ui_test" = true ]; then
+    step "UI-testing the packaged app"
+    runner=()
+    if [ "$os" = linux ] && [ -z "${DISPLAY:-}" ]; then
+        command -v xvfb-run >/dev/null 2>&1 || die "the UI test needs a display or xvfb-run"
+        runner=(xvfb-run -a -s "-screen 0 1600x1000x24")
+        # Chromium blocklists the software renderer a virtual display has, which
+        # leaves the map without WebGL.
+        export QTWEBENGINE_CHROMIUM_FLAGS="${QTWEBENGINE_CHROMIUM_FLAGS:-} --ignore-gpu-blocklist"
+    fi
+    # The app writes its own output to app_log, since on Windows it has no
+    # console; log holds what is printed around it. Two files, because Windows
+    # does not append two writers to one file.
+    log="$BUILD/ui-test.log"
+    app_log="$BUILD/ui-test-app.log"
+    rm -f "$log" "$app_log"
+    export GTFS_GARAGE_UI_TEST_LOG="$app_log"
+    [ "$os" = windows ] && GTFS_GARAGE_UI_TEST_LOG=$(cygpath -w "$app_log")
+    status=0
+    if [ "$os" = windows ]; then
+        # Git Bash shortens a Windows exit status to one byte, which hides the
+        # reason a native failure gives; PowerShell reports all of it.
+        UI_TEST_EXE=$(cygpath -w "$binary") UI_TEST_FEED=$(cygpath -w "$REPO_ROOT/tests/data/explore-gtfs") \
+            powershell.exe -NoProfile -NonInteractive -Command '
+                $p = Start-Process -FilePath $env:UI_TEST_EXE -ArgumentList "--ui-test", $env:UI_TEST_FEED -Wait -PassThru
+                if ($p.ExitCode -eq 0) { exit 0 }
+                "exit code 0x{0:X8}" -f $p.ExitCode
+                Get-WinEvent -FilterHashtable @{LogName = "Application"; Level = 1, 2; StartTime = $p.StartTime} `
+                    -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Message
+                exit 1' >>"$log" 2>&1 || status=$?
+    else
+        ${runner[@]+"${runner[@]}"} "$binary" --ui-test "$REPO_ROOT/tests/data/explore-gtfs" >>"$log" 2>&1 || status=$?
+    fi
+    unset GTFS_GARAGE_UI_TEST_LOG
+    for file in "$app_log" "$log"; do
+        [ -f "$file" ] && cat "$file" >&2
+    done
+    [ "$status" = 0 ] || die "the packaged app failed its UI test or did not exit cleanly (exit status $status)"
 fi
 
 # The updater picks its download by this suffix, so both come from one place.

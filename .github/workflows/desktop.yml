@@ -2,8 +2,10 @@ name: Desktop app
 
 # Packages the desktop app on macOS, Windows and Linux with
 # scripts/package-desktop.sh - the same script as a local build - and runs each
-# packaged app's self-test. On a pull request the files are kept for a week so
-# reviewers can try them; release.yml calls this to attach them to a release.
+# packaged app's self-test and UI test: its real window opens a local feed,
+# clicks through the main screens and closes without crashing. On a pull
+# request the files are kept for a week so reviewers can try them; release.yml
+# calls this to attach them to a release.
 #
 # The macOS app is signed and notarized only for a release, or a manual run
 # with "sign" ticked to try signing on a branch.
@@ -66,13 +68,15 @@ jobs:
         with:
           python-version: "3.11"
 
-      # PyInstaller imports PyQt6's WebEngine while collecting it, which loads
-      # these system libraries even though nothing is displayed.
+      # Qt WebEngine's runtime libraries, for PyInstaller to collect and for
+      # the UI test, which shows the window on a virtual display (Xvfb).
       - name: Install the Qt runtime libraries
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libnss3 libasound2
+          sudo apt-get install -yq xvfb libegl1 libgl1 libnss3 libasound2 libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
 
       # The Developer ID certificate and notarization login are organization
       # secrets shared with gtfs-validator.
@@ -113,7 +117,7 @@ jobs:
           APPLE_ID: ${{ inputs.sign && secrets.MACOS_NOTARIZATION_USERNAME || '' }}
           APPLE_TEAM_ID: ${{ inputs.sign && secrets.MACOS_NOTARIZATION_TEAM_ID || '' }}
           APPLE_APP_PASSWORD: ${{ inputs.sign && secrets.MACOS_NOTARIZATION_PASSWORD || '' }}
-        run: scripts/package-desktop.sh
+        run: scripts/package-desktop.sh --ui-test
 
       - uses: actions/upload-artifact@v7
         with:
