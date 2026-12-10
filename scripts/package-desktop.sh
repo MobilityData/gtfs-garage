@@ -137,13 +137,14 @@ if [ "$ui_test" = true ]; then
         # leaves the map without WebGL.
         export QTWEBENGINE_CHROMIUM_FLAGS="${QTWEBENGINE_CHROMIUM_FLAGS:-} --ignore-gpu-blocklist"
     fi
+    # The app writes its own output to app_log, since on Windows it has no
+    # console; log holds what is printed around it. Two files, because Windows
+    # does not append two writers to one file.
     log="$BUILD/ui-test.log"
-    rm -f "$log"
-    # The app writes its own output to the log as well, since on Windows it has
-    # no console; anything printed before it can is appended here.
-    app_log=$log
-    [ "$os" = windows ] && app_log=$(cygpath -w "$log")
+    app_log="$BUILD/ui-test-app.log"
+    rm -f "$log" "$app_log"
     export GTFS_GARAGE_UI_TEST_LOG="$app_log"
+    [ "$os" = windows ] && GTFS_GARAGE_UI_TEST_LOG=$(cygpath -w "$app_log")
     status=0
     if [ "$os" = windows ]; then
         # Git Bash shortens a Windows exit status to one byte, which hides the
@@ -160,7 +161,9 @@ if [ "$ui_test" = true ]; then
         ${runner[@]+"${runner[@]}"} "$binary" --ui-test "$REPO_ROOT/tests/data/explore-gtfs" >>"$log" 2>&1 || status=$?
     fi
     unset GTFS_GARAGE_UI_TEST_LOG
-    [ -f "$log" ] && cat "$log" >&2
+    for file in "$app_log" "$log"; do
+        [ -f "$file" ] && cat "$file" >&2
+    done
     [ "$status" = 0 ] || die "the packaged app failed its UI test or did not exit cleanly (exit status $status)"
 fi
 

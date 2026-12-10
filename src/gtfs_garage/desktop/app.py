@@ -300,7 +300,9 @@ def main(argv: list[str] | None = None) -> int:
             )
         ]
 
-    icon = resources.files("gtfs_garage.desktop").joinpath("gtfs-garage.png")
+    # Windows loads a window icon only from an .ico and crashes on a PNG; given
+    # none, pywebview uses the executable's own icon, which is that .ico.
+    icon = None if sys.platform.startswith("win") else str(resources.files("gtfs_garage.desktop") / "gtfs-garage.png")
     if args.ui_test:
         from gtfs_garage.desktop import ui_test
 
@@ -319,7 +321,7 @@ def main(argv: list[str] | None = None) -> int:
 
     progress("opening the window")
     try:
-        webview.start(menu=menu, icon=str(icon))
+        webview.start(menu=menu, icon=icon)
     finally:
         shut_down()
     return exit_code
