@@ -201,9 +201,8 @@ export interface QualityOptions {
    */
   report?: unknown | (() => Promise<unknown | null>);
   /**
-   * Whether the reader may open a report file of their own. Defaults to true.
-   * A host that supplies the report turns it off, and a dataset without one
-   * then says so instead of asking for a file.
+   * @deprecated Ignored. Reports are no longer opened from files: a host sets
+   * one with `report`, and a reader gets one with Validate.
    */
   upload?: boolean;
   /**
@@ -227,12 +226,11 @@ export function enabledScreens(screens: Screen[], quality: boolean, editTours: b
 /** `ViewerOptions.quality` with its defaults filled in, or null when the section is off. */
 export function qualitySettings(
   quality: ViewerOptions["quality"],
-): (Required<Pick<QualityOptions, "tours" | "upload">> & Pick<QualityOptions, "report" | "actions" | "validation">) | null {
+): (Required<Pick<QualityOptions, "tours">> & Pick<QualityOptions, "report" | "actions" | "validation">) | null {
   if (!quality) return null;
   const given = quality === true ? {} : quality;
   return {
     tours: given.tours ?? true,
-    upload: given.upload ?? true,
     report: given.report,
     actions: given.actions,
     validation: given.validation,
@@ -802,15 +800,12 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
   const qualityContext: QualityContext = {
     report: () => qualityStore.report(),
     fileName: () => qualityStore.fileName(),
-    load: (text, name) => void qualityStore.load(text, name),
-    clear: () => qualityStore.clear(),
     explain: quality?.tours
       ? (code, sample) => {
           tourSession.begin("play", code, navigator.current());
           void assistant?.start(code, sample);
         }
       : undefined,
-    upload: quality?.upload ?? true,
     pending: () => reportPending,
     validation: validation.offered ? validation : undefined,
     tables: () => state.tables,

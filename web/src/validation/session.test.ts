@@ -286,4 +286,9 @@ describe("progressText", () => {
     expect(progressText({ kind: "running", progress: { phase: "validating" } })).toBe("Validating…");
     expect(progressText({ kind: "running", progress: { phase: "saving" } })).toBe("Saving the report…");
   });
+
+  it("shows the host's own words as they are", () => {
+    const message = "Validating on Mobility Database servers, about 2 minutes";
+    expect(progressText({ kind: "running", progress: { phase: "queued", message } })).toBe(message);
+  });
 });

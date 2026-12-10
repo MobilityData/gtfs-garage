@@ -1,6 +1,6 @@
 # Quality
 
-Load a gtfs-validator report beside the open feed and read what it found. The
+Validate the open feed with gtfs-validator and read what it found. The
 **Quality** screen lists the findings, one per notice code, most severe first.
 **Explain** starts the **Quality assistant**, a tour through one sample of a
 notice: it opens the rows the notice is about, draws or plays what it means on
@@ -323,10 +323,11 @@ exactly the row the validator meant.
 
 The screen reads the `report.json` gtfs-validator writes, which its web service
 and API return unchanged. Samples stored as a JSON string, as the Mobility
-Database keeps them, are accepted too. The report stays in the browser, kept for
-the session under the feed's name so a reload or a link to a step does not ask
-for it again. A host that already has the report passes it as `report` to
-`mount`. The screen says when the report's files or counts do not match the
+Database keeps them, are accepted too. There is no way to open a report file:
+a report comes from **Validate**, or from a host that already has one and
+passes it as `report` to `mount`. It stays in the browser, kept for the
+session under the feed's name so a reload or a link to a step does not lose
+it. The screen says when the report's files or counts do not match the
 open feed, because a report belongs to one version of a dataset.
 
 ## Validating
@@ -338,11 +339,12 @@ these states:
 
 | State | What it shows |
 |---|---|
-| Not offered | The report only, as above. Also for a dataset that cannot be validated here, such as a published one. |
+| Not offered | The host's report if it set one, else "No validation report found for this dataset." Also for a dataset that cannot be validated here, such as a published one. |
 | Needs a download | What validating needs and its size, with **Download and validate**. Nothing is fetched before the reader presses it. |
 | Ready | **Validate this dataset**, or **Validate again** beside a report; **Upgrade** when a newer validator is available. |
 | Running | The run's progress, with **Cancel**. |
 | Failed | Why, with **Try again**. |
 
-A finished run's report is read like a loaded one. Opening another dataset
+A run starts only when the reader presses a button; nothing validates on its
+own. A finished run's report is read like a host's. Opening another dataset
 stops a run of the last one, and its report is never shown for the new one.

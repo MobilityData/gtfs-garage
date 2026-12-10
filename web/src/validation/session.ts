@@ -53,6 +53,7 @@ export interface ValidationSessionOptions {
 export function progressText(view: Extract<ValidationView, { kind: "running" | "installing" }>): string {
   const progress = view.progress;
   if (!progress) return view.kind === "installing" ? "Starting the download…" : "Starting the validator…";
+  if (progress.message) return progress.message;
   switch (progress.phase) {
     case "queued":
       return "Waiting for a free validator…";

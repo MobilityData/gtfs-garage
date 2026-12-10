@@ -1,25 +1,23 @@
 /**
  * Quality: a gtfs-validator report, read against the feed that is open.
  *
- * Three states. Without a report, the screen asks for one. With one, it lists
- * the findings - one per notice code - most severe first, narrowed by severity
- * and by file. A finding opens to what the validator says about it and its
+ * Without a report, the screen says so. With one, it lists the findings - one
+ * per notice code - most severe first, narrowed by severity and by file. A finding opens to what the validator says about it and its
  * samples, and every sample can be explained: the Quality assistant walks
  * through it in the table and on the map, step by step.
  *
- * The report never leaves the browser. It is read from a file the reader picks
- * and kept for the session under the feed's name; see `quality/store.ts`.
- *
- * Where the host or the source offers a `ValidationPort`, the screen can also
- * run the validator: a Validate button, a download the reader agrees to first
- * where one is needed, and the run's progress. The finished run's report is
- * read like any other. See `validation/session.ts`.
+ * A report comes from two places, never from a file the reader opens: the host
+ * sets one it already has (`QualityOptions.report`), or the reader presses
+ * Validate where the host or the source offers a `ValidationPort`. A run
+ * starts only from that button, after any download the reader agreed to. The
+ * report is kept for the session under the feed's name; see
+ * `quality/store.ts` and `validation/session.ts`.
  */
 
 import { loadCatalog, sampleText, type Catalog, type NoticeDescription } from "../../quality/catalog";
 import { renderDescription } from "../../quality/description";
 import type { GuideOrigin } from "../../quality/guide-store";
-import { compareWithFeed, matches, ReportError, type ReportNotice, type ValidationReport } from "../../quality/report";
+import { compareWithFeed, matches, type ReportNotice, type ValidationReport } from "../../quality/report";
 import type { TableInfo, ViewerSource } from "../../sources/types";
 import { progressText, type ValidationSession } from "../../validation/session";
 import { formatBytes } from "../feed-metrics";
@@ -30,13 +28,8 @@ import type { Screen, ScreenContext } from "./types";
 export interface QualityContext {
   report(): ValidationReport | null;
   fileName(): string;
-  /** Read a report from its text. Throws `ReportError`. */
-  load(text: string, name: string): void;
-  clear(): void;
   /** Start the Quality assistant on one sample of a notice. Without it, there are no tours. */
   explain?(code: string, sample: number): void;
-  /** Whether the reader may open a report file. Without one, the screen says there is none. */
-  upload?: boolean;
   /** Whether the host's report is still being fetched. */
   pending?(): boolean;
   tables(): TableInfo[];
@@ -164,87 +157,25 @@ export function validationPanel(session: ValidationSession | undefined, hasRepor
   }
 }
 
-/** An empty-state screen with the validation panel under its title. */
+/** An empty-state screen with the validation panel under what it says. */
 function withValidation(screen: HTMLElement, quality: QualityContext): HTMLElement {
   const panel = validationPanel(quality.validation, false);
-  if (panel) screen.querySelector("h2")?.after(panel);
+  if (panel) screen.append(panel);
   return screen;
 }
 
 // ------------------------------------------------------------------ loading
 
-/** Where the reader cannot open a report: the host's is on its way, or there is none. */
+/** No report to show: the host's is on its way, the dataset has not been validated, or it has none. */
 function noReport(quality: QualityContext): HTMLElement {
-  return node("div", { class: "explore quality" }, [
-    node("h2", { text: "Quality" }),
-    node("p", {
-      class: "explore-hint",
-      text: quality.pending?.() ? "Loading the validation report…" : "No validation report found for this dataset.",
-    }),
-  ]);
+  const text = quality.pending?.()
+    ? "Loading the validation report…"
+    : quality.validation
+      ? "This dataset has not been validated yet."
+      : "No validation report found for this dataset.";
+  return node("div", { class: "explore quality" }, [node("h2", { text: "Quality" }), node("p", { class: "explore-hint", text })]);
 }
 
-function loader(quality: QualityContext, error?: string): HTMLElement {
-  const status = node("p", { class: error ? "explore-error" : "explore-hint", text: error ?? "" });
-  const input = node("input", { type: "file", accept: ".json,application/json", hidden: "" }) as HTMLInputElement;
-
-  const read = async (file: File) => {
-    status.className = "explore-hint";
-    status.textContent = `Reading ${file.name}…`;
-    try {
-      quality.load(await file.text(), file.name);
-    } catch (failure) {
-      status.className = "explore-error";
-      status.textContent =
-        failure instanceof ReportError ? failure.message : `Could not read ${file.name}: ${(failure as Error).message}`;
-    }
-  };
-
-  const drop = node("div", { class: "quality-drop", role: "button", tabindex: "0" }, [
-    node("strong", { text: "Drop a validation report here, or click to choose one" }),
-    node("span", {
-      class: "explore-hint",
-      text: "The report.json that gtfs-validator writes, or that its web service and API return. It stays in this browser.",
-    }),
-  ]);
-  drop.addEventListener("click", () => input.click());
-  drop.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" || event.key === " ") input.click();
-  });
-  drop.addEventListener("dragover", (event) => {
-    event.preventDefault();
-    drop.classList.add("drag");
-  });
-  drop.addEventListener("dragleave", () => drop.classList.remove("drag"));
-  drop.addEventListener("drop", (event) => {
-    event.preventDefault();
-    drop.classList.remove("drag");
-    const file = event.dataTransfer?.files[0];
-    if (file) void read(file);
-  });
-  input.addEventListener("change", () => {
-    const file = input.files?.[0];
-    if (file) void read(file);
-  });
-
-  return node("div", { class: "explore quality" }, [
-    node("h2", { text: "Quality" }),
-    node("p", {
-      class: "explore-intro",
-      text:
-        "Load a gtfs-validator report for this feed to see what it found. Each finding links to the rows behind it, " +
-        "and the Quality assistant can walk you through any of them in the table and on the map.",
-    }),
-    drop,
-    input,
-    status,
-    node("p", { class: "explore-hint" }, [
-      "No report yet? Validate the feed at ",
-      node("a", { href: "https://gtfs-validator.mobilitydata.org", target: "_blank", rel: "noopener noreferrer", text: "gtfs-validator.mobilitydata.org" }),
-      " or with the validator's command-line tool, then load its report.json here.",
-    ]),
-  ]);
-}
 
 // --------------------------------------------------------------------- list
 
@@ -263,9 +194,6 @@ function header(report: ValidationReport, quality: QualityContext, catalog: Cata
     quality.fileName() || null,
   ].filter(Boolean);
 
-  const replace = quality.upload === false ? null : node("button", { title: "Read a different report", text: "Load another report" });
-  replace?.addEventListener("click", () => quality.clear());
-
   const versionNote =
     catalog.validator && summary.validatorVersion && summary.validatorVersion.split(".")[0] !== catalog.validator.split(".")[0]
       ? node("p", {
@@ -275,7 +203,7 @@ function header(report: ValidationReport, quality: QualityContext, catalog: Cata
       : null;
 
   return node("div", { class: "quality-header" }, [
-    node("div", { class: "quality-title" }, [node("h2", { text: "Quality" }), replace]),
+    node("div", { class: "quality-title" }, [node("h2", { text: "Quality" })]),
     validationPanel(quality.validation, true),
     node("p", { class: "explore-hint", text: facts.join(" · ") }),
     matches(comparison)
@@ -517,7 +445,7 @@ export function renderQuality(catalog: Catalog, context: ScreenContext, argument
   const quality = context.quality;
   if (!quality) return node("div", { class: "explore-error", text: "This viewer was mounted without a Quality context." });
   const report = quality.report();
-  if (!report) return withValidation(quality.upload === false ? noReport(quality) : loader(quality), quality);
+  if (!report) return withValidation(noReport(quality), quality);
   return argument ? renderDetail(argument, report, catalog, context, quality) : renderList(report, catalog, context, quality);
 }
 

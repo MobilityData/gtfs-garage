@@ -1664,22 +1664,6 @@
 .gtfs-viewer .quality-row:hover td { background: var(--accent-bg); }
 .gtfs-viewer .quality-list button,
 .gtfs-viewer .quality-samples button { font-size: 12px; padding: 2px 10px; }
-.gtfs-viewer .quality-drop {
-  border: 2px dashed var(--border);
-  border-radius: 8px;
-  padding: 28px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  align-items: center;
-  text-align: center;
-  cursor: pointer;
-  background: var(--panel);
-  max-width: 640px;
-}
-.gtfs-viewer .quality-drop:hover,
-.gtfs-viewer .quality-drop:focus-visible,
-.gtfs-viewer .quality-drop.drag { border-color: var(--accent); outline: none; }
 .gtfs-viewer .quality p.explore-error { padding: 8px 0; color: var(--sev-err); }
 
 /* What a walkthrough step points at in the table. */

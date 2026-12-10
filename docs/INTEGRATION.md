@@ -111,14 +111,13 @@ runs only.
 |---|---|---|
 | `tours` | true | Whether findings can be explained with a tour. False keeps the findings and their samples, without tours. |
 | `report` | none | The dataset's gtfs-validator report: parsed JSON, its text, or a function returning a promise of either. A function resolving to `null` means the dataset has no report. |
-| `upload` | true | Whether the reader can open a report file. With `false`, a dataset with no report shows "No validation report found for this dataset." |
+| `upload` | | Deprecated and ignored. Readers can no longer open report files: a report comes from `report` or from Validate. |
 | `actions` | none | Handlers for `custom` actions in tours, by name. The only way a tour runs code, and only code you supplied. |
 | `validation` | the source's `validation` | A `ValidationPort`: run gtfs-validator on the dataset shown, through your own backend. Without one, the screen reads reports only. See [Running validations](#running-validations). |
 
 ```ts
 mount(root, {
   quality: {
-    upload: false,
     report: async () => (reportUrl ? (await fetch(reportUrl)).json() : null),
   },
 });
@@ -672,7 +671,13 @@ with **Try again**. Reject only when the run could not be started or followed,
 and with an `AbortError` once `signal` fires: the reader pressed Cancel, or the
 viewer went away. Report progress through `onProgress` with a `phase` of
 `queued`, `downloading` (bytes in `done` and `total`), `validating` or
-`saving`.
+`saving`. The screen words each phase itself; to say it your way, add a
+`message` (`"Validating on our servers, about 2 minutes"`) and it is shown as
+is.
+
+A run starts only when the reader presses Validate. To show a report your
+backend already produced, such as one from a validation run on upload, set it
+with the `report` option.
 
 With a `report` option as well, your report is shown when the dataset opens.
 Without one, the viewer shows the newest successful run from `runs()`, if
@@ -704,7 +709,7 @@ function validationPort(datasetId: string): ValidationPort {
       if (!started.ok) throw new Error("The validation could not be started.");
       let run = await started.json();
       while (run.status === "queued" || run.status === "running") {
-        events?.onProgress?.({ phase: run.status === "queued" ? "queued" : "validating" });
+        events?.onProgress?.({ phase: run.status === "queued" ? "queued" : "validating", message: run.message });
         await wait(2000, events?.signal);
         run = await (await fetch(`${api}/${run.id}`, { signal: events?.signal })).json();
       }
@@ -725,7 +730,8 @@ function validationPort(datasetId: string): ValidationPort {
   };
 }
 
-mountDataset(root, { dataset, quality: { upload: false, validation: validationPort(datasetId) } });
+// `report`: the report your backend already has for the dataset, or null.
+mountDataset(root, { dataset, quality: { report: () => fetchStoredReport(datasetId), validation: validationPort(datasetId) } });
 ```
 
 Leave `validation` out for datasets that cannot be validated, or answer

@@ -11,14 +11,15 @@ describe("qualitySettings", () => {
     expect(qualitySettings(false)).toBeNull();
   });
 
-  it("turns on tours and upload by default", () => {
-    expect(qualitySettings(true)).toEqual({ tours: true, upload: true, report: undefined, actions: undefined });
-    expect(qualitySettings({})).toMatchObject({ tours: true, upload: true });
+  it("turns on tours by default", () => {
+    expect(qualitySettings(true)).toEqual({ tours: true, report: undefined, actions: undefined, validation: undefined });
+    expect(qualitySettings({})).toMatchObject({ tours: true });
   });
 
-  it("keeps what the host chose", () => {
+  it("keeps what the host chose, and ignores the retired upload option", () => {
     const report = async () => null;
-    expect(qualitySettings({ tours: false, upload: false, report })).toEqual({ tours: false, upload: false, report, actions: undefined });
+    const validation = { status: async () => ({ state: "not-available" as const }), run: async () => Promise.reject(), report: async () => ({ report: null }) };
+    expect(qualitySettings({ tours: false, upload: true, report, validation })).toEqual({ tours: false, report, actions: undefined, validation });
   });
 });
 
