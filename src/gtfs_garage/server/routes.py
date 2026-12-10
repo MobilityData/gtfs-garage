@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from typing import Any, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from gtfs_garage import __version__
 from gtfs_garage.quality import demos as demo_store
@@ -57,6 +57,11 @@ from gtfs_garage_gen.models.tables_response import TablesResponse
 from gtfs_garage_gen.models.workspace_response import WorkspaceResponse
 from gtfs_garage.server.demo_feeds import UnknownDemoError
 from gtfs_garage.server.state import FeedRecord, FeedRegistry, NoFeedLoadedError
+from gtfs_garage.server.validation import ValidationBusy, ValidationService, ValidationUnavailable
+from gtfs_garage_gen.models.validation_job import ValidationJob
+from gtfs_garage_gen.models.validation_run_list import ValidationRunList
+from gtfs_garage_gen.models.validation_run_request import ValidationRunRequest
+from gtfs_garage_gen.models.validation_status import ValidationStatus
 
 router = APIRouter(prefix="/api")
 
@@ -165,6 +170,8 @@ def get_config(request: Request) -> dict[str, Any]:
         "version": __version__,
         "workspace": True,
         "quality": bool(getattr(request.app.state, "quality", False)),
+        "tour_studio": bool(getattr(request.app.state, "tour_studio", False)),
+        "validation": bool(getattr(request.app.state, "quality", False)),
     }
 
 
@@ -304,6 +311,12 @@ def _require_quality(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Quality is off on this server: start it with --quality.")
 
 
+def _require_tour_studio(request: Request) -> None:
+    """Writing tours and demos to the workdir is the Tour Studio's alone."""
+    if not getattr(request.app.state, "tour_studio", False):
+        raise HTTPException(status_code=403, detail="The Tour Studio is off on this server: start it with --tour-studio.")
+
+
 @router.get("/quality/demos", response_model=DemoListResponse, tags=["quality"])
 def list_demos(request: Request) -> dict[str, Any]:
     """The demo feeds, with how often each notice occurs in each."""
@@ -319,7 +332,7 @@ def add_demo(
     description: str = Form(""),
 ) -> dict[str, Any]:
     """Keep a workdir feed and its validation report as a demo."""
-    _require_quality(request)
+    _require_tour_studio(request)
     registry = _registry(request)
     try:
         text = report.file.read().decode("utf-8-sig")
@@ -334,7 +347,7 @@ def add_demo(
 @router.delete("/quality/demos/{demo_id}", response_model=DemoListResponse, tags=["quality"])
 def remove_demo(request: Request, demo_id: str) -> dict[str, Any]:
     """Forget a demo of your own; its feed stays in the workdir."""
-    _require_quality(request)
+    _require_tour_studio(request)
     registry = _registry(request)
     if not demo_store.remove_own(registry.workspace, demo_id):
         raise HTTPException(status_code=404, detail="No such demo of your own.")
@@ -375,7 +388,7 @@ def get_saved_guide(request: Request, code: str) -> dict[str, Any]:
 @router.put("/quality/guides/{code}", response_model=SavedGuide, tags=["quality"])
 def save_guide(request: Request, code: str, body: SaveGuideRequest) -> dict[str, Any]:
     """Check a tour and keep it; refused, saving nothing, when the check fails."""
-    _require_quality(request)
+    _require_tour_studio(request)
     try:
         return saved_guides.save(_registry(request).workspace, code, body.yaml)
     except GuideError as exc:
@@ -385,12 +398,95 @@ def save_guide(request: Request, code: str, body: SaveGuideRequest) -> dict[str,
 @router.delete("/quality/guides/{code}", response_model=SavedGuideListResponse, tags=["quality"])
 def remove_saved_guide(request: Request, code: str) -> dict[str, Any]:
     """Forget a saved tour, so the built-in one, or the automatic one, explains the notice again."""
-    _require_quality(request)
+    _require_tour_studio(request)
     workspace = _registry(request).workspace
     if not saved_guides.remove(workspace, code):
         raise HTTPException(status_code=404, detail="No tour is saved for that notice.")
     return {"guides": saved_guides.list_saved(workspace)}
 
+
+
+# ---------------------------------------------------------------- validation
+
+
+def _validation(request: Request) -> ValidationService:
+    _require_quality(request)
+    return request.app.state.validation
+
+
+@router.get("/validation/status", response_model=ValidationStatus, response_model_exclude_none=True, tags=["validation"])
+def get_validation_status(request: Request) -> dict[str, Any]:
+    """Whether the open feed can be validated, and what is needed first."""
+    return _validation(request).status()
+
+
+@router.post("/validation/install", response_model=ValidationJob, status_code=202, tags=["validation"])
+def install_validator(request: Request) -> dict[str, Any]:
+    """Download the latest validator, and a Java runtime if there is none."""
+    service = _validation(request)
+    try:
+        return service.job_payload(service.start_install())
+    except ValidationBusy as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@router.delete("/validation/install", status_code=204, tags=["validation"])
+def remove_validator(request: Request) -> Response:
+    """Delete the downloaded validator and runtime."""
+    service = _validation(request)
+    if service.busy:
+        raise HTTPException(status_code=409, detail="A validation or a download is under way.")
+    service.install.remove()
+    return Response(status_code=204)
+
+
+@router.get("/validation/runs", response_model=ValidationRunList, tags=["validation"])
+def list_validation_runs(request: Request) -> dict[str, Any]:
+    """The open feed's validation runs, newest first."""
+    return {"runs": _validation(request).runs()}
+
+
+@router.post("/validation/runs", response_model=ValidationJob, status_code=202, tags=["validation"])
+def start_validation_run(request: Request, body: Optional[ValidationRunRequest] = None) -> dict[str, Any]:
+    """Validate the open feed."""
+    service = _validation(request)
+    country = (body.country_code or "").strip() if body else ""
+    if country and (len(country) != 2 or not country.isalpha()):
+        raise HTTPException(status_code=400, detail="country_code must be two letters, such as CA.")
+    try:
+        return service.job_payload(service.start_run(country or None))
+    except (ValidationBusy, ValidationUnavailable) as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@router.get("/validation/runs/{run_id}/{artifact}", tags=["validation"])
+def get_validation_artifact(request: Request, run_id: str, artifact: str) -> FileResponse:
+    """A file a run wrote: report.json, report.html or system_errors.json."""
+    path = _validation(request).artifact(run_id, artifact)
+    if path is None:
+        raise HTTPException(status_code=404, detail="No such run or file for the open feed.")
+    media = "text/html" if path.suffix == ".html" else "application/json"
+    return FileResponse(path, media_type=media)
+
+
+@router.get("/validation/jobs/{job_id}", response_model=ValidationJob, tags=["validation"])
+def get_validation_job(request: Request, job_id: str) -> dict[str, Any]:
+    """Where a download or a run has got to."""
+    service = _validation(request)
+    job = service.job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="No such job.")
+    return service.job_payload(job)
+
+
+@router.delete("/validation/jobs/{job_id}", response_model=ValidationJob, tags=["validation"])
+def cancel_validation_job(request: Request, job_id: str) -> dict[str, Any]:
+    """Cancel a download or a run."""
+    service = _validation(request)
+    job = service.cancel(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="No such job.")
+    return service.job_payload(job)
 
 @router.post("/load", response_model=TablesResponse)
 def load_feed(

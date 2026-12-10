@@ -102,7 +102,7 @@ Both `mount` and `<GtfsGarage>` take the same options.
 
 `editTours` only hides the editor in the viewer. The gtfs-garage server
 refuses to save or remove tours and demos, and serves no Tour Studio, unless
-it is started with `--quality` (or `GTFS_GARAGE_QUALITY=1`), which is for local
+it is started with `--tour-studio` (or `GTFS_GARAGE_TOUR_STUDIO=1`), which is for local
 runs only.
 
 `QualityOptions`:

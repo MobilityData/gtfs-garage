@@ -9,7 +9,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { ValidationEvents, ValidationPort, ValidationRun, ValidationStatus } from "./port";
-import { progressText, ValidationSession, type ValidationView } from "./session";
+import { formatElapsed, progressText, ValidationSession, type ValidationView } from "./session";
 
 const REPORT = { summary: { validatorVersion: "9.0.1" }, notices: [] };
 
@@ -91,7 +91,7 @@ describe("ValidationSession", () => {
     expect(validation.view()).toMatchObject({ kind: "ready", validatorVersion: "9.0.1" });
 
     const done = validation.validate({ countryCode: "CA" });
-    expect(validation.view()).toEqual({ kind: "running", progress: null });
+    expect(validation.view()).toMatchObject({ kind: "running", progress: null, startedAt: expect.any(Number) });
     expect(port.run).toHaveBeenCalledWith({ countryCode: "CA" }, expect.anything());
     pending[0].settle.resolve(run("r1"));
     await done;
@@ -166,8 +166,9 @@ describe("ValidationSession", () => {
     validation.subscribe((view, changed) => readings.push([view, changed]));
     void validation.validate();
     pending[0].events!.onProgress!({ phase: "validating", detail: "stop_times.txt" });
-    expect(readings.at(-1)).toEqual([{ kind: "running", progress: { phase: "validating", detail: "stop_times.txt" } }, false]);
-    expect(progressText(validation.view() as Extract<ValidationView, { kind: "running" }>)).toBe("Validating stop_times.txt…");
+    expect(readings.at(-1)).toMatchObject([{ kind: "running", progress: { phase: "validating", detail: "stop_times.txt" } }, false]);
+    const running = validation.view() as Extract<ValidationView, { kind: "running" }>;
+    expect(progressText(running, running.startedAt! + 12_000)).toBe("Validating stop_times.txt… 0:12");
   });
 
   it("says why a run failed, and can run again", async () => {
@@ -271,6 +272,33 @@ describe("ValidationSession", () => {
     expect(views.length).toBe(before);
     await validation.open();
     expect(port.status).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the running clock", () => {
+  it("redraws the line every second until the run ends", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port } = stubPort({ state: "ready", validatorVersion: "9.0.1" });
+      const { validation } = session(port);
+      await validation.open();
+      const quiet: boolean[] = [];
+      validation.subscribe((_view, changed) => quiet.push(changed));
+      void validation.validate();
+      quiet.length = 0;
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(quiet).toEqual([false, false, false]);
+      validation.close();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(quiet.length).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads like a clock", () => {
+    expect(formatElapsed(7_400)).toBe("0:07");
+    expect(formatElapsed(750_000)).toBe("12:30");
   });
 });
 

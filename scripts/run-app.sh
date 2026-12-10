@@ -19,8 +19,10 @@
 #                             tile template or style URL. (optional)
 #   --skip-install          : Do not check or install dependencies. (optional)
 #   --no-browser            : Do not open a browser tab. (optional)
-#   --quality               : Show the Quality screen and the Tour Studio. Off by
-#                             default; for local runs only. (optional)
+#   --quality               : Show the Quality screen, which can validate the
+#                             feed. Off by default; for local runs only. (optional)
+#   --tour-studio           : Show the Tour Studio, for writing tours. Implies
+#                             --quality. Off by default. (optional)
 #   --help                  : Display this help content.
 #
 # Examples:
@@ -47,6 +49,7 @@ DEV=false
 SKIP_INSTALL=false
 NO_BROWSER=false
 QUALITY=false
+TOUR_STUDIO=false
 
 GREEN='\033[0;32m'
 
@@ -62,6 +65,7 @@ while [[ $# -gt 0 ]]; do
   --skip-install) SKIP_INSTALL=true; shift ;;
   --no-browser) NO_BROWSER=true; shift ;;
   --quality) QUALITY=true; shift ;;
+  --tour-studio) TOUR_STUDIO=true; shift ;;
   --help) display_usage; exit 0 ;;
   -*) die "unknown option $1 (try --help)" ;;
   *)
@@ -97,6 +101,7 @@ else
 fi
 [ -n "$BASEMAP" ] && export GTFS_GARAGE_BASEMAP="$BASEMAP"
 [ "$QUALITY" = true ] && export GTFS_GARAGE_QUALITY=1
+[ "$TOUR_STUDIO" = true ] && export GTFS_GARAGE_TOUR_STUDIO=1
 
 # ----------------------------------------------------------------------- start
 

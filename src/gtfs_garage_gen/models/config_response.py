@@ -34,8 +34,10 @@ class ConfigResponse(BaseModel):
     basemap: StrictStr = Field(description="A preset name (`openfreemap`, `esri`, `osm`, `carto`, `none`), a raster tile template containing `{z}/{x}/{y}`, or a vector style URL. The viewer resolves it.")
     version: StrictStr = Field(description="The version of GTFS Garage serving this API.")
     workspace: Optional[StrictBool] = Field(default=None, description="Whether this server manages a workdir and so answers the `workspace` paths. Absent or false means it does not, and the viewer builds no interface for one.")
-    quality: Optional[StrictBool] = Field(default=None, description="Whether this server was started with `--quality`, which turns on the Quality screen and the Tour Studio. Absent or false means off.")
-    __properties: ClassVar[List[str]] = ["basemap", "version", "workspace", "quality"]
+    quality: Optional[StrictBool] = Field(default=None, description="Whether this server was started with `--quality` (or `--tour-studio`), which turns on the Quality screen. Absent or false means off.")
+    tour_studio: Optional[StrictBool] = Field(default=None, description="Whether this server was started with `--tour-studio`, which turns on the Tour Studio and saving tours and demos. Absent or false means off.")
+    validation: Optional[StrictBool] = Field(default=None, description="Whether this server can validate the open feed (the `validation` paths). True with `--quality`.")
+    __properties: ClassVar[List[str]] = ["basemap", "version", "workspace", "quality", "tour_studio", "validation"]
 
     model_config = {
         "populate_by_name": True,
@@ -89,7 +91,9 @@ class ConfigResponse(BaseModel):
             "basemap": obj.get("basemap"),
             "version": obj.get("version"),
             "workspace": obj.get("workspace"),
-            "quality": obj.get("quality")
+            "quality": obj.get("quality"),
+            "tour_studio": obj.get("tour_studio"),
+            "validation": obj.get("validation")
         })
         return _obj
 
