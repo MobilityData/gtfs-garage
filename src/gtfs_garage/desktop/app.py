@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import shutil
 import socket
@@ -218,10 +219,19 @@ def main(argv: list[str] | None = None) -> int:
 
         send_output_to(os.environ["GTFS_GARAGE_UI_TEST_LOG"])
 
+    def progress(line: str) -> None:
+        # How far a UI test got, for a failure that leaves no traceback.
+        if args.ui_test:
+            print(f"ui-test: {line}", flush=True)
+
     use_system_certificates()
 
     import webview
     from webview.menu import Menu, MenuAction, MenuSeparator
+
+    if args.ui_test:
+        logging.getLogger("pywebview").setLevel(logging.DEBUG)
+    progress("pywebview imported")
 
     if sys.platform == "darwin":
         allow_folder_inputs_on_macos()
@@ -229,6 +239,7 @@ def main(argv: list[str] | None = None) -> int:
     # user's own feeds are untouched.
     workdir = tempfile.mkdtemp(prefix="gtfs-garage-ui-test-") if args.ui_test else None
     server, thread, url = start_server(None if args.ui_test else args.feed, workdir=workdir)
+    progress(f"serving the interface at {url}")
     exit_code = 0
 
     def shut_down() -> int:
@@ -306,6 +317,7 @@ def main(argv: list[str] | None = None) -> int:
 
         ui_test.start(window, args.ui_test, close)
 
+    progress("opening the window")
     try:
         webview.start(menu=menu, icon=str(icon))
     finally:

@@ -145,13 +145,22 @@ if [ "$ui_test" = true ]; then
     [ "$os" = windows ] && app_log=$(cygpath -w "$log")
     export GTFS_GARAGE_UI_TEST_LOG="$app_log"
     status=0
-    ${runner[@]+"${runner[@]}"} "$binary" --ui-test "$REPO_ROOT/tests/data/explore-gtfs" >>"$log" 2>&1 || status=$?
+    if [ "$os" = windows ]; then
+        # Git Bash shortens a Windows exit status to one byte, which hides the
+        # reason a native failure gives; PowerShell reports all of it.
+        UI_TEST_EXE=$(cygpath -w "$binary") UI_TEST_FEED=$(cygpath -w "$REPO_ROOT/tests/data/explore-gtfs") \
+            powershell.exe -NoProfile -NonInteractive -Command '
+                $p = Start-Process -FilePath $env:UI_TEST_EXE -ArgumentList "--ui-test", $env:UI_TEST_FEED -Wait -PassThru
+                if ($p.ExitCode -eq 0) { exit 0 }
+                "exit code 0x{0:X8}" -f $p.ExitCode
+                Get-WinEvent -FilterHashtable @{LogName = "Application"; Level = 1, 2; StartTime = $p.StartTime} `
+                    -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Message
+                exit 1' >>"$log" 2>&1 || status=$?
+    else
+        ${runner[@]+"${runner[@]}"} "$binary" --ui-test "$REPO_ROOT/tests/data/explore-gtfs" >>"$log" 2>&1 || status=$?
+    fi
     unset GTFS_GARAGE_UI_TEST_LOG
     [ -f "$log" ] && cat "$log" >&2
-    if [ "$status" != 0 ] && [ "$os" = windows ]; then
-        # A process that dies in native code leaves its reason in the event log.
-        wevtutil qe Application //c:5 //rd:true //f:text //q:"*[System[(Level=1 or Level=2)]]" >&2 || true
-    fi
     [ "$status" = 0 ] || die "the packaged app failed its UI test or did not exit cleanly (exit status $status)"
 fi
 
