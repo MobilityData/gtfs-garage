@@ -16,6 +16,7 @@
 """The desktop app without its window: the self-test CI runs against every
 packaged build, and the text its About shows."""
 
+import json
 from pathlib import Path
 
 from gtfs_garage.desktop import app
@@ -36,6 +37,16 @@ def test_the_self_test_serves_the_feed_and_reports_a_missing_interface(monkeypat
     assert "the interface is missing from this build" in errors
     # The data half answered: only interface failures are reported.
     assert "no tables" not in errors and "no stops" not in errors
+    assert "cannot validate" not in errors
+
+
+def test_the_desktop_server_can_validate(tmp_path):
+    server, thread, url = app.start_server(MINI_FEED, workdir=str(tmp_path))
+    try:
+        config = json.loads(app.fetch(url + "/api/config"))
+    finally:
+        app.stop_server(server, thread)
+    assert config["quality"] is True and config["validation"] is True
 
 
 def test_self_test_runs_without_opening_a_window(monkeypatch):

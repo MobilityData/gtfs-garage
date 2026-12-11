@@ -271,6 +271,21 @@ def test_a_system_java_is_used_only_when_new_enough(fake_java: Path, monkeypatch
     assert java_finder.find_system(min_major=25) is None
 
 
+def test_the_macos_java_stub_is_never_run(fake_java: Path, monkeypatch):
+    # Without a JDK, running /usr/bin/java shows macOS's "install Java" dialog.
+    monkeypatch.delenv("JAVA_HOME", raising=False)
+    monkeypatch.setattr(java_finder.sys, "platform", "darwin")
+    monkeypatch.setattr(java_finder.shutil, "which", lambda name: str(java_finder.MACOS_JAVA_STUB))
+    ran = []
+    monkeypatch.setattr(java_finder, "version_of", lambda java: ran.append(java) or 21)
+    monkeypatch.setattr(java_finder, "macos_java_home", lambda: None)
+    assert java_finder.find_system() is None
+    assert ran == []
+    monkeypatch.setattr(java_finder, "macos_java_home", lambda: fake_java)
+    assert java_finder.find_system() == fake_java
+    assert ran == [fake_java]
+
+
 # ------------------------------------------------------------------ install
 
 

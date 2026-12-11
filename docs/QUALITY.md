@@ -334,7 +334,7 @@ open feed, because a report belongs to one version of a dataset.
 ## Validating
 
 Where the viewer can run gtfs-validator, the Quality screen offers it: the
-local application with `--quality`, or a host that passes a `ValidationPort`
+local application with `--quality`, the desktop app, or a host that passes a `ValidationPort`
 (see [INTEGRATION.md](INTEGRATION.md#running-validations)). The screen then has
 these states:
 
