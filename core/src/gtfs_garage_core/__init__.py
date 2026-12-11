@@ -9,7 +9,7 @@ and the interface on top. See tests/test_layering.py, which enforces that.
 # Released in lockstep with gtfs-garage, which pins this exact version. Defined
 # before the imports below, because `convert` reads it while this module is
 # still being initialised.
-__version__ = "0.12.0"
+__version__ = "0.13.0"
 
 from gtfs_garage_core.feed import FeedStats, FileStats, GtfsFeed, GtfsLoadError  # noqa: E402
 from gtfs_garage_core.queries import (  # noqa: E402

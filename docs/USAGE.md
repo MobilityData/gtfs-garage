@@ -19,13 +19,14 @@ Leave it out to choose one in the browser: drop a zip, or give a path or URL.
 | `--reopen [ID]` | Open a feed already in the workdir: the latest, or the one with this ID. |
 | `--no-reopen` | Ignore the feed marked **At startup** for this run. |
 | `--no-parquet` | Read the CSVs in place instead of converting. Opens a little faster, queries much slower. |
-| `--quality` | Show the Quality screen and the Tour Studio. See [QUALITY.md](QUALITY.md). |
+| `--quality` | Show the Quality screen, which can validate the open feed. See [QUALITY.md](QUALITY.md). |
+| `--tour-studio` | Show the Tour Studio, for writing Quality tours. Implies `--quality`. |
 | `--export DIR` | Convert the feed to Parquet in `DIR` and exit. |
 | `--version` | Print the version. |
 
 Environment variables set the same things: `GTFS_GARAGE_BASEMAP`,
 `GTFS_GARAGE_WORKDIR`, `GTFS_GARAGE_WORKDIR_KEEP`, `GTFS_GARAGE_NO_REOPEN`,
-`GTFS_GARAGE_NO_PARQUET`, `GTFS_GARAGE_QUALITY`.
+`GTFS_GARAGE_NO_PARQUET`, `GTFS_GARAGE_QUALITY`, `GTFS_GARAGE_TOUR_STUDIO`.
 
 ## The workdir
 

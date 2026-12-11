@@ -1,15 +1,16 @@
 # Quality
 
-Load a gtfs-validator report beside the open feed and read what it found. The
+Validate the open feed with gtfs-validator and read what it found. The
 **Quality** screen lists the findings, one per notice code, most severe first.
 **Explain** starts the **Quality assistant**, a tour through one sample of a
 notice: it opens the rows the notice is about, draws or plays what it means on
 the map, and says why the validator raised it and what would fix it. Nothing is
 changed for you.
 
-Quality and the Tour Studio are off by default. Start the local application
-with `gtfs-garage --quality` (or `scripts/run-app.sh --quality`) to turn them
-on.
+Quality is off by default. Start the local application with
+`gtfs-garage --quality` (or `scripts/run-app.sh --quality`) to turn it on. The
+Tour Studio, for writing tours, has its own flag, `--tour-studio`, which turns
+on Quality too.
 
 Each step is a card floating beside what it points at, with an arrow at it. The
 rest of the viewer is dimmed, with holes over the rows and the map the step is
@@ -323,10 +324,11 @@ exactly the row the validator meant.
 
 The screen reads the `report.json` gtfs-validator writes, which its web service
 and API return unchanged. Samples stored as a JSON string, as the Mobility
-Database keeps them, are accepted too. The report stays in the browser, kept for
-the session under the feed's name so a reload or a link to a step does not ask
-for it again. A host that already has the report passes it as `report` to
-`mount`. The screen says when the report's files or counts do not match the
+Database keeps them, are accepted too. There is no way to open a report file:
+a report comes from **Validate**, or from a host that already has one and
+passes it as `report` to `mount`. It stays in the browser, kept for the
+session under the feed's name so a reload or a link to a step does not lose
+it. The screen says when the report's files or counts do not match the
 open feed, because a report belongs to one version of a dataset.
 
 ## Validating
@@ -338,11 +340,28 @@ these states:
 
 | State | What it shows |
 |---|---|
-| Not offered | The report only, as above. Also for a dataset that cannot be validated here, such as a published one. |
+| Not offered | The host's report if it set one, else "No validation report found for this dataset." Also for a dataset that cannot be validated here, such as a published one. |
 | Needs a download | What validating needs and its size, with **Download and validate**. Nothing is fetched before the reader presses it. |
 | Ready | **Validate this dataset**, or **Validate again** beside a report; **Upgrade** when a newer validator is available. |
 | Running | The run's progress, with **Cancel**. |
 | Failed | Why, with **Try again**. |
 
-A finished run's report is read like a loaded one. Opening another dataset
+A run starts only when the reader presses a button; nothing validates on its
+own. A finished run's report is read like a host's. Opening another dataset
 stops a run of the last one, and its report is never shown for the new one.
+
+### With the local application
+
+The local server runs the validator's command-line jar on the open feed's
+original files: the zip or folder it was opened from, or the upload kept in its
+workdir slot. It needs Java 17 or later. **Download and validate** fetches the
+latest gtfs-validator release, and a Java runtime only when none is installed,
+into the cache folder (`validator/` under it), each checked against the SHA-256
+its publisher gives. Whether a newer validator exists is asked at most once a
+day; offline, the installed one keeps working.
+
+Each run is kept in the feed's slot, under `tool-runs/validator/<run>/`, with
+`report.json`, `report.html` and a `manifest.json` describing it. The heap is
+sized from the feed and the computer's memory, and a run that runs out of
+memory is tried once more with twice as much. The routes are under
+`/api/validation` in [GtfsGarageAPI.yaml](GtfsGarageAPI.yaml).

@@ -28,8 +28,8 @@ export type ValidationView =
   | { kind: "ready"; validatorVersion: string; upgrade?: { version: string; bytes: number }; last?: ValidationRun }
   /** Fetching what the validator needs. */
   | { kind: "installing"; progress: ValidationProgress | null }
-  /** A run is under way. */
-  | { kind: "running"; progress: ValidationProgress | null }
+  /** A run is under way. `startedAt`: when it began, in ms since the epoch, for the clock beside it. */
+  | { kind: "running"; progress: ValidationProgress | null; startedAt?: number }
   /** The last step failed. `retry` says which one a Try again repeats. */
   | { kind: "failed"; message: string; retry: "install" | "run" };
 
@@ -49,10 +49,25 @@ export interface ValidationSessionOptions {
   loadLatest: boolean;
 }
 
-/** The line shown while a run or a download is under way. */
-export function progressText(view: Extract<ValidationView, { kind: "running" | "installing" }>): string {
+/** Minutes and seconds, as a clock reads: 0:07, 12:30. */
+export function formatElapsed(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/**
+ * The line shown while a run or a download is under way. A run says only
+ * that it is validating and for how long: the validator reports no progress
+ * of its own, and naming the file it last mentioned would claim more than is
+ * known. A host's `detail` or `message` is shown as given.
+ */
+export function progressText(
+  view: Extract<ValidationView, { kind: "running" | "installing" }>,
+  now: number = Date.now(),
+): string {
   const progress = view.progress;
   if (!progress) return view.kind === "installing" ? "Starting the download…" : "Starting the validator…";
+  if (progress.message) return progress.message;
   switch (progress.phase) {
     case "queued":
       return "Waiting for a free validator…";
@@ -60,8 +75,10 @@ export function progressText(view: Extract<ValidationView, { kind: "running" | "
       const done = formatBytes(progress.done ?? 0);
       return progress.total ? `Downloading ${done} of ${formatBytes(progress.total)}` : `Downloading ${done}`;
     }
-    case "validating":
-      return progress.detail ? `Validating ${progress.detail}…` : "Validating…";
+    case "validating": {
+      const text = progress.detail ? `Validating ${progress.detail}…` : "Validating…";
+      return view.kind === "running" && view.startedAt ? `${text} ${formatElapsed(now - view.startedAt)}` : text;
+    }
     case "saving":
       return "Saving the report…";
   }
@@ -81,6 +98,7 @@ export class ValidationSession {
   /** Bumped when a dataset opens or the session closes, so an answer for an earlier one is dropped. */
   private generation = 0;
   private work: AbortController | null = null;
+  private clock: ReturnType<typeof setInterval> | null = null;
   private status: ValidationStatus | null = null;
   private last: ValidationRun | undefined;
   private closed = false;
@@ -131,7 +149,8 @@ export class ValidationSession {
     if (from !== "ready" && !(from === "failed" && this.current.retry === "run")) return;
     const generation = this.generation;
     const work = this.startWork();
-    this.set({ kind: "running", progress: null });
+    this.set({ kind: "running", progress: null, startedAt: Date.now() });
+    this.startClock();
     try {
       const run = await port.run(options, {
         signal: work.signal,
@@ -209,6 +228,7 @@ export class ValidationSession {
   /** The viewer is going away: stop what is under way and answer nothing more. */
   close(): void {
     this.closed = true;
+    this.stopClock();
     this.generation++;
     this.abortWork();
     this.listeners.clear();
@@ -254,7 +274,7 @@ export class ValidationSession {
     if (generation !== this.generation || work !== this.work) return;
     const kind = this.current.kind;
     if (kind !== "running" && kind !== "installing") return;
-    this.current = { kind, progress };
+    this.current = { ...this.current, progress } as ValidationView;
     this.emit(false);
   }
 
@@ -274,7 +294,22 @@ export class ValidationSession {
     work?.abort();
   }
 
+  /** Redraw the running line every second, so its clock moves between readings. */
+  private startClock(): void {
+    this.stopClock();
+    this.clock = setInterval(() => {
+      if (this.closed || this.current.kind !== "running") this.stopClock();
+      else this.emit(false);
+    }, 1000);
+  }
+
+  private stopClock(): void {
+    if (this.clock !== null) clearInterval(this.clock);
+    this.clock = null;
+  }
+
   private set(view: ValidationView): void {
+    if (view.kind !== "running") this.stopClock();
     this.current = view;
     this.emit(true);
   }

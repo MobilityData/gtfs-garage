@@ -15,6 +15,7 @@ import type { Dom } from "../dom";
 import type { ViewerSource } from "../sources/types";
 import type { AppState, View } from "../state";
 import { node } from "./html";
+import { forgetMapRoom } from "./map-room";
 import type { Screen, ScreenContext } from "./screens";
 
 export class ScreenPane {
@@ -46,6 +47,7 @@ export class ScreenPane {
   private applyLayout(layout: Screen["layout"]): void {
     const content = this.dom.el("content");
     const wanted = layout ?? "beside";
+    forgetMapRoom(content);
     if (content.dataset.layout === wanted) return;
     content.dataset.layout = wanted;
     this.onLayout?.();

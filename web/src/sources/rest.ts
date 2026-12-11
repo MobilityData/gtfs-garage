@@ -1,6 +1,8 @@
 /** `GtfsSource` backed by the local Python server. */
 
 import { readNdjson, type NdjsonMessage } from "./ndjson";
+import { restValidationPort } from "./rest-validation";
+import type { ValidationPort } from "../validation/port";
 import type {
   AppConfig,
   CalendarSummary,
@@ -53,7 +55,15 @@ const ID_PARAMS: Record<GeoJsonKind, string> = {
 };
 
 export class RestSource implements GtfsSource {
-  constructor(private readonly baseUrl = "") {}
+  /**
+   * Validating the open feed through the server. Answers `not-available`
+   * unless the server's config says it validates (`--quality`).
+   */
+  readonly validation: ValidationPort;
+
+  constructor(private readonly baseUrl = "") {
+    this.validation = restValidationPort(baseUrl, () => this.config());
+  }
 
   config(): Promise<AppConfig> {
     return fetchJson<AppConfig>(`${this.baseUrl}/api/config`);

@@ -28,7 +28,7 @@ def workdir(tmp_path: Path) -> Path:
 
 @pytest.fixture()
 def client(workdir: Path):
-    with TestClient(create_app(workdir=str(workdir), quality=True)) as running:
+    with TestClient(create_app(workdir=str(workdir), tour_studio=True)) as running:
         yield running
 
 
@@ -211,8 +211,18 @@ def test_the_studio_is_the_same_page(client: TestClient):
     assert studio.text == root.text
 
 
-def test_quality_is_reported_in_the_config(client: TestClient):
-    assert client.get("/api/config").json()["quality"] is True
+def test_the_tour_studio_is_reported_in_the_config_and_implies_quality(client: TestClient):
+    config = client.get("/api/config").json()
+    assert config["quality"] is True and config["tour_studio"] is True
+
+
+def test_quality_alone_does_not_open_the_studio(workdir: Path):
+    with TestClient(create_app(workdir=str(workdir), quality=True)) as client:
+        config = client.get("/api/config").json()
+        assert config["quality"] is True and config["tour_studio"] is False
+        assert client.get("/studio").status_code == 404
+        assert client.put("/api/quality/guides/unused_shape", json={"yaml": GUIDE}).status_code == 403
+        assert client.delete("/api/quality/demos/own-x").status_code == 403
 
 
 def test_quality_is_off_by_default(workdir: Path):
@@ -235,6 +245,13 @@ def test_quality_follows_the_environment(workdir: Path, monkeypatch: pytest.Monk
     monkeypatch.setenv("GTFS_GARAGE_QUALITY", "1")
     with TestClient(create_app(workdir=str(workdir))) as client:
         assert client.get("/api/config").json()["quality"] is True
+        assert client.put("/api/quality/guides/unused_shape", json={"yaml": GUIDE}).status_code == 403
+
+
+def test_the_tour_studio_follows_the_environment(workdir: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("GTFS_GARAGE_TOUR_STUDIO", "1")
+    with TestClient(create_app(workdir=str(workdir))) as client:
+        assert client.get("/api/config").json()["tour_studio"] is True
         assert client.put("/api/quality/guides/unused_shape", json={"yaml": GUIDE}).status_code == 200
 
 

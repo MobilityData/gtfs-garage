@@ -15,10 +15,12 @@ from fastapi.staticfiles import StaticFiles
 
 from gtfs_garage import __version__
 from gtfs_garage_core.feed import GtfsLoadError
-from gtfs_garage_core.workspace import Workspace
+from gtfs_garage_core.tools.validator.install import ValidatorInstall
+from gtfs_garage_core.workspace import Workspace, cache_root
 from gtfs_garage.server.demo_feeds import DemoFeeds
 from gtfs_garage.server.routes import demo_router, router
 from gtfs_garage.server.state import FeedRegistry
+from gtfs_garage.server.validation import ValidationService
 
 BUILD_COMMAND = "cd web && yarn install && yarn build"
 
@@ -95,6 +97,7 @@ WORKDIR_KEEP_ENV_VAR = "GTFS_GARAGE_WORKDIR_KEEP"
 REOPEN_ENV_VAR = "GTFS_GARAGE_REOPEN"
 NO_REOPEN_ENV_VAR = "GTFS_GARAGE_NO_REOPEN"
 QUALITY_ENV_VAR = "GTFS_GARAGE_QUALITY"
+TOUR_STUDIO_ENV_VAR = "GTFS_GARAGE_TOUR_STUDIO"
 
 REOPEN_LATEST = "latest"
 
@@ -108,6 +111,7 @@ def create_app(
     reopen: str | None = None,
     open_startup: bool | None = None,
     quality: bool | None = None,
+    tour_studio: bool | None = None,
 ) -> FastAPI:
     """Build an app, optionally with a feed already loaded.
 
@@ -131,10 +135,12 @@ def create_app(
     source: a slot id, or `"latest"` for the most recent that can be reopened.
     Ignored when `feed_path` names a feed, which is the more specific request.
 
-    `quality` turns on the Quality screen, the Tour Studio and saving or
-    removing tours and demos, which writes to the workdir. Off by default, so
-    only a local run that asks for it gets them. Falls back to
-    GTFS_GARAGE_QUALITY being set.
+    `quality` turns on the Quality screen and validating the open feed. Off by
+    default. Falls back to GTFS_GARAGE_QUALITY being set.
+
+    `tour_studio` turns on the Tour Studio and saving or removing tours and
+    demos, which writes to the workdir; it implies `quality`. Off by default,
+    for whoever writes tours. Falls back to GTFS_GARAGE_TOUR_STUDIO being set.
 
     `open_startup` is whether to honour the feed the workdir itself names as the
     one to open at startup - what the options menu sets. True by default, and
@@ -157,6 +163,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
+        # Stop a running validator first: its java would outlive the server.
+        app.state.validation.shutdown()
         registry.close()  # release the DuckDB connection and any uploaded files
         demo_feeds.close()
 
@@ -170,7 +178,13 @@ def create_app(
     app.state.basemap = basemap or os.environ.get(BASEMAP_ENV_VAR) or DEFAULT_BASEMAP
     if quality is None:
         quality = bool(os.environ.get(QUALITY_ENV_VAR))
-    app.state.quality = quality
+    if tour_studio is None:
+        tour_studio = bool(os.environ.get(TOUR_STUDIO_ENV_VAR))
+    app.state.tour_studio = tour_studio
+    # The studio writes tours for the Quality screen, so it needs that too.
+    app.state.quality = quality or tour_studio
+    # Runs gtfs-validator on the open feed; its routes answer only with quality on.
+    app.state.validation = ValidationService(registry, ValidatorInstall(cache_root() / "validator"))
 
     reopen = reopen or os.environ.get(REOPEN_ENV_VAR) or None
     if open_startup is None:
@@ -201,12 +215,14 @@ def create_app(
     def index() -> Response:
         if not frontend_is_built():
             return HTMLResponse(FRONTEND_MISSING_PAGE, status_code=503)
-        return FileResponse(static_root / "index.html")
+        # Asked for again on every visit: the page names the build's scripts,
+        # and a browser that kept an old copy would run an old build.
+        return FileResponse(static_root / "index.html", headers={"Cache-Control": "no-cache"})
 
     @app.get("/studio", include_in_schema=False, response_model=None)
     def studio() -> Response:
-        if not app.state.quality:
-            return HTMLResponse("The Tour Studio is off: start the server with --quality.", status_code=404)
+        if not app.state.tour_studio:
+            return HTMLResponse("The Tour Studio is off: start the server with --tour-studio.", status_code=404)
         return index()
 
     return app

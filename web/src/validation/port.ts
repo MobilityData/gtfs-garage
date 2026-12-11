@@ -27,6 +27,11 @@ export interface ValidationProgress {
   total?: number;
   /** What is being worked on, such as a file name. Shown as is. */
   detail?: string;
+  /**
+   * The host's own words for this moment, shown as is in place of the
+   * viewer's: "Validating on Mobility Database servers, about 2 minutes".
+   */
+  message?: string;
 }
 
 /** Whether the dataset shown can be validated, and what is needed first. */

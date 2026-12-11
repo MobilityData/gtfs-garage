@@ -14,7 +14,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -110,6 +110,12 @@ class FeedRegistry:
     def __init__(self, optimise: bool = True, workspace: Workspace | None = None) -> None:
         self._feed: GtfsFeed | None = None
         self._source: str | None = None
+        # Slots that something other than an open feed is using, such as a
+        # validation writing its run into one. Set by whoever uses them.
+        self.busy_slots: Callable[[], set[str]] = set
+        # What `load` was given to read: a path, an upload in the slot, or a
+        # slot's Parquet on reopen. Validation reads the original files.
+        self._given: str | None = None
         # Where every file this server writes goes. Defaulted rather than
         # required, so `FeedRegistry()` still means something on its own.
         self.workspace = workspace if workspace is not None else Workspace.resolve()
@@ -237,6 +243,7 @@ class FeedRegistry:
             self._acquire = None
             previous, readers = self._feed, self._readers
             self._feed, self._source = feed, shown
+            self._given = source
             self._readers = 0
             if previous is not None:
                 if readers > 0:
@@ -270,11 +277,48 @@ class FeedRegistry:
             return self.load(str(demo.feed_path), f"Demo: {demo.title}", kind=DEMO_KIND)
         return self.reopen(demo.feed_id or "")
 
+    def current_slot(self) -> FeedSlot | None:
+        """The workspace slot of the feed being served."""
+        record = self.last_load
+        return self.workspace.existing(record.slot_id) if record and record.slot_id else None
+
+    def validation_input(self) -> Path:
+        """The feed's original files, as gtfs-validator reads them: a zip or a folder.
+
+        An upload or a download is kept in its slot's `source/`. A feed opened
+        from a path is read from that path. A slot reopened from its Parquet
+        alone has nothing left to validate.
+        """
+        with self._lock:
+            given, shown = self._given, self._source
+        if given is None:
+            raise NoFeedLoadedError()
+        slot = self.current_slot()
+        if slot is not None and slot.source_dir.is_dir():
+            entries = [p for p in slot.source_dir.iterdir() if not p.name.startswith(".")]
+            files = [p for p in entries if p.is_file()]
+            zips = [p for p in files if p.suffix.lower() == ".zip"]
+            if len(entries) == 1 and files:
+                return files[0]
+            if zips:
+                return zips[0]
+            if any(p.suffix.lower() == ".txt" for p in files):
+                return slot.source_dir
+        parquet = slot.parquet_dir.resolve() if slot is not None else None
+        for candidate in (given, shown):
+            path = Path(candidate) if candidate else None
+            if path is not None and path.exists() and path.resolve() != parquet:
+                return path
+        raise GtfsLoadError(
+            "This feed's original files are no longer on disk. Open it again from its source to validate it."
+        )
+
     def held_slots(self) -> set[str]:
         """Slots whose files are open, and so must not be deleted."""
         with self._lock:
             feeds = [self._feed, *(retired for retired, _ in self._retired)]
-        return {feed.slot.id for feed in feeds if feed is not None and feed.slot is not None}
+        held = {feed.slot.id for feed in feeds if feed is not None and feed.slot is not None}
+        return held | self.busy_slots()
 
     def begin_load(self) -> None:
         self.progress = LoadProgress(phase=PHASE_START, running=True)

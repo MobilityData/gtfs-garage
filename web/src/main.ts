@@ -23,14 +23,14 @@ if (!root) throw new Error("Missing #gtfs-garage to mount into");
 // own: no feed to load and no menu, always locked to the tour being written.
 const studio = window.location.pathname.replace(/\/+$/, "").endsWith("/studio");
 
-// Quality and the Tour Studio are off unless the server was started with
-// --quality, which is for local runs.
-const quality = new RestSource()
+// Quality is off unless the server was started with --quality, and the Tour
+// Studio unless with --tour-studio: both are for local runs.
+const flags = new RestSource()
   .config()
-  .then((config) => config.quality === true)
-  .catch(() => false);
+  .then((config) => ({ quality: config.quality === true, editTours: config.tour_studio === true }))
+  .catch(() => ({ quality: false, editTours: false }));
 
-void quality.then((quality) => mount(root, {
+void flags.then(({ quality, editTours }) => mount(root, {
   // The application always shows a map, so it takes the part unconditionally.
   // An embedded viewer imports it only if its host wants one.
   map: mapPart,
@@ -39,5 +39,5 @@ void quality.then((quality) => mount(root, {
   studio,
   // The local application is where tours are written, and saved to the workdir.
   quality,
-  editTours: quality,
+  editTours,
 }));

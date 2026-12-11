@@ -376,6 +376,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/validation/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the open feed can be validated, and what is needed first
+         * @description Only with `--quality`. `needs-install` gives what validating would download and its size; nothing is fetched until `POST /api/validation/install`. `ready` may offer an `upgrade`, checked against the validator's latest release at most once a day.
+         */
+        get: operations["getValidationStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/validation/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download the latest validator, and a Java runtime if there is none
+         * @description Starts a job; poll `GET /api/validation/jobs/{job_id}`. Every file is checked against the SHA-256 its publisher gives. Also upgrades an installed validator.
+         */
+        post: operations["installValidator"];
+        /** Delete the downloaded validator and runtime */
+        delete: operations["removeValidator"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/validation/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The open feed's validation runs, newest first */
+        get: operations["listValidationRuns"];
+        put?: never;
+        /**
+         * Validate the open feed
+         * @description Starts a job; poll `GET /api/validation/jobs/{job_id}`. A run the validator could not complete still ends the job as `done`, with a run whose `status` is `error`.
+         */
+        post: operations["startValidationRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/validation/runs/{run_id}/{artifact}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A file a run wrote
+         * @description `report.json`, `report.html` or `system_errors.json`.
+         */
+        get: operations["getValidationArtifact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/validation/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where a download or a run has got to */
+        get: operations["getValidationJob"];
+        put?: never;
+        post?: never;
+        /** Cancel a download or a run */
+        delete: operations["cancelValidationJob"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/quality/demos/{demo_id}/report": {
         parameters: {
             query?: never;
@@ -620,10 +720,104 @@ export interface components {
              */
             workspace?: boolean;
             /**
-             * @description Whether this server was started with `--quality`, which turns on the Quality screen and the Tour Studio. Absent or false means off.
+             * @description Whether this server was started with `--quality` (or `--tour-studio`), which turns on the Quality screen. Absent or false means off.
              * @example false
              */
             quality?: boolean;
+            /**
+             * @description Whether this server was started with `--tour-studio`, which turns on the Tour Studio and saving tours and demos. Absent or false means off.
+             * @example false
+             */
+            tour_studio?: boolean;
+            /**
+             * @description Whether this server can validate the open feed (the `validation` paths). True with `--quality`.
+             * @example false
+             */
+            validation?: boolean;
+        };
+        /** @description Whether the open feed can be validated, and what is needed first. */
+        ValidationStatus: {
+            /** @enum {string} */
+            state: "ready" | "needs-install" | "not-available";
+            /**
+             * @description With `ready`, the version that would run.
+             * @example 9.0.1
+             */
+            validator_version?: string;
+            upgrade?: components["schemas"]["ValidatorUpgrade"];
+            /**
+             * @description With `needs-install`, what would be downloaded.
+             * @example gtfs-validator 9.0.1 and a Java 25 runtime
+             */
+            what?: string;
+            /**
+             * Format: int64
+             * @description With `needs-install`, how much.
+             */
+            bytes?: number;
+            /** @description With `not-available`, why. */
+            reason?: string;
+        };
+        /** @description A newer validator than the one installed. */
+        ValidatorUpgrade: {
+            /** @example 9.1.0 */
+            version: string;
+            /** Format: int64 */
+            bytes: number;
+        };
+        ValidationRunRequest: {
+            /**
+             * @description ISO 3166-1 alpha-2, for the validator's phone number checks.
+             * @example CA
+             */
+            country_code?: string;
+        };
+        ValidationProgressReading: {
+            /** @description queued, downloading, validating or saving. */
+            phase: string;
+            /**
+             * Format: int64
+             * @description Bytes so far while downloading.
+             */
+            done: number;
+            /**
+             * Format: int64
+             * @description Bytes in all while downloading, or 0 when unknown.
+             */
+            total: number;
+            /** @description What is being worked on, such as a file name. */
+            detail: string;
+        };
+        /** @description One validation of the open feed. */
+        ValidationRunSummary: {
+            id: string;
+            validator_version: string;
+            /** @example jar */
+            backend: string;
+            /** @enum {string} */
+            status: "success" | "error";
+            /** @description ISO 8601. */
+            started_at: string;
+            /** Format: int64 */
+            duration_ms: number;
+            error?: string | null;
+            artifacts: string[];
+        };
+        ValidationRunList: {
+            runs: components["schemas"]["ValidationRunSummary"][];
+        };
+        /** @description A download or a run in a worker thread. */
+        ValidationJob: {
+            id: string;
+            /** @enum {string} */
+            kind: "install" | "run";
+            /** @enum {string} */
+            state: "running" | "done" | "failed" | "cancelled";
+            progress: components["schemas"]["ValidationProgressReading"];
+            /** @description With `failed`, why. */
+            error?: string | null;
+            /** @description With a run that is `done`, the run. */
+            run?: components["schemas"]["ValidationRunSummary"] | null;
         };
         /** @description One feed the workdir holds. */
         WorkspaceFeed: {
@@ -1498,7 +1692,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description Quality is off on this server (it starts without `--quality`): tours and demos can be read but not saved or removed. */
+        /** @description The Tour Studio is off on this server (it starts without `--tour-studio`): tours and demos can be read but not saved or removed. */
         QualityOff: {
             headers: {
                 [name: string]: unknown;
@@ -2070,6 +2264,278 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Error"];
                 };
+            };
+        };
+    };
+    getValidationStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the open feed's validation needs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationStatus"];
+                };
+            };
+            /** @description Quality is off on this server. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    installValidator: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The download started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationJob"];
+                };
+            };
+            /** @description Quality is off on this server. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A download or a run is already under way. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    removeValidator: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Quality is off on this server. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A download or a run is under way. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listValidationRuns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationRunList"];
+                };
+            };
+            /** @description Quality is off on this server. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    startValidationRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ValidationRunRequest"];
+            };
+        };
+        responses: {
+            /** @description The run started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationJob"];
+                };
+            };
+            /** @description `country_code` is not two letters. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Quality is off on this server. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The validator is not downloaded, no feed is open, the feed's files are gone, or another job is under way. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getValidationArtifact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                artifact: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Quality is off on this server. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such run or file for the open feed. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getValidationJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationJob"];
+                };
+            };
+            /** @description Quality is off on this server. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such job. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cancelValidationJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job, which ends as `cancelled` shortly after. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationJob"];
+                };
+            };
+            /** @description Quality is off on this server. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such job. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

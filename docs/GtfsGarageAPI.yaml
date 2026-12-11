@@ -72,6 +72,13 @@ tags:
       local process's own disk, which a hosted backend has no equivalent of. The
       viewer only calls them when `GET /api/config` reports `workspace: true`,
       and the interface they drive is simply absent otherwise.
+  - name: validation
+    description: |-
+      Running gtfs-validator on the open feed, with `--quality` only. The
+      validator and, where the computer has no Java 17 or later, a Java
+      runtime are downloaded only when asked, after the reader agreed to the
+      size `status` gave. Downloads and runs are jobs to poll. A host embedding
+      the viewer implements `ValidationPort` instead and needs none of these.
   - name: quality
     description: |-
       Tours saved from the editor, and demo feeds to try them on: each demo a
@@ -621,6 +628,172 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /api/validation/status:
+    get:
+      summary: Whether the open feed can be validated, and what is needed first
+      description: >-
+        Only with `--quality`. `needs-install` gives what validating would
+        download and its size; nothing is fetched until `POST
+        /api/validation/install`. `ready` may offer an `upgrade`, checked
+        against the validator's latest release at most once a day.
+      operationId: getValidationStatus
+      tags: [validation]
+      responses:
+        "200":
+          description: What the open feed's validation needs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationStatus"
+        "403":
+          description: Quality is off on this server.
+
+  /api/validation/install:
+    post:
+      summary: Download the latest validator, and a Java runtime if there is none
+      description: >-
+        Starts a job; poll `GET /api/validation/jobs/{job_id}`. Every file is
+        checked against the SHA-256 its publisher gives. Also upgrades an
+        installed validator.
+      operationId: installValidator
+      tags: [validation]
+      responses:
+        "202":
+          description: The download started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationJob"
+        "403":
+          description: Quality is off on this server.
+        "409":
+          description: A download or a run is already under way.
+    delete:
+      summary: Delete the downloaded validator and runtime
+      operationId: removeValidator
+      tags: [validation]
+      responses:
+        "204":
+          description: Removed.
+        "403":
+          description: Quality is off on this server.
+        "409":
+          description: A download or a run is under way.
+
+  /api/validation/runs:
+    get:
+      summary: The open feed's validation runs, newest first
+      operationId: listValidationRuns
+      tags: [validation]
+      responses:
+        "200":
+          description: The runs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationRunList"
+        "403":
+          description: Quality is off on this server.
+    post:
+      summary: Validate the open feed
+      description: >-
+        Starts a job; poll `GET /api/validation/jobs/{job_id}`. A run the
+        validator could not complete still ends the job as `done`, with a run
+        whose `status` is `error`.
+      operationId: startValidationRun
+      tags: [validation]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ValidationRunRequest"
+      responses:
+        "202":
+          description: The run started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationJob"
+        "400":
+          description: "`country_code` is not two letters."
+        "403":
+          description: Quality is off on this server.
+        "409":
+          description: >-
+            The validator is not downloaded, no feed is open, the feed's files
+            are gone, or another job is under way.
+
+  /api/validation/runs/{run_id}/{artifact}:
+    get:
+      summary: A file a run wrote
+      description: "`report.json`, `report.html` or `system_errors.json`."
+      operationId: getValidationArtifact
+      tags: [validation]
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: artifact
+          in: path
+          required: true
+          schema:
+            type: string
+            example: report.json
+      responses:
+        "200":
+          description: The file.
+        "403":
+          description: Quality is off on this server.
+        "404":
+          description: No such run or file for the open feed.
+
+  /api/validation/jobs/{job_id}:
+    get:
+      summary: Where a download or a run has got to
+      operationId: getValidationJob
+      tags: [validation]
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationJob"
+        "403":
+          description: Quality is off on this server.
+        "404":
+          description: No such job.
+    delete:
+      summary: Cancel a download or a run
+      operationId: cancelValidationJob
+      tags: [validation]
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The job, which ends as `cancelled` shortly after.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationJob"
+        "403":
+          description: Quality is off on this server.
+        "404":
+          description: No such job.
+
   /api/quality/demos/{demo_id}/report:
     parameters:
       - $ref: "#/components/parameters/demo_id_path_param"
@@ -993,8 +1166,8 @@ components:
   responses:
     QualityOff:
       description: >-
-        Quality is off on this server (it starts without `--quality`): tours
-        and demos can be read but not saved or removed.
+        The Tour Studio is off on this server (it starts without
+        `--tour-studio`): tours and demos can be read but not saved or removed.
       content:
         application/json:
           schema:
@@ -1059,9 +1232,150 @@ components:
         quality:
           type: boolean
           description: >-
-            Whether this server was started with `--quality`, which turns on the
-            Quality screen and the Tour Studio. Absent or false means off.
+            Whether this server was started with `--quality` (or
+            `--tour-studio`), which turns on the Quality screen. Absent or false
+            means off.
           example: false
+        tour_studio:
+          type: boolean
+          description: >-
+            Whether this server was started with `--tour-studio`, which turns on
+            the Tour Studio and saving tours and demos. Absent or false means off.
+          example: false
+        validation:
+          type: boolean
+          description: >-
+            Whether this server can validate the open feed (the `validation`
+            paths). True with `--quality`.
+          example: false
+
+    ValidationStatus:
+      type: object
+      description: Whether the open feed can be validated, and what is needed first.
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [ready, needs-install, not-available]
+        validator_version:
+          type: string
+          description: With `ready`, the version that would run.
+          example: 9.0.1
+        upgrade:
+          $ref: "#/components/schemas/ValidatorUpgrade"
+        what:
+          type: string
+          description: With `needs-install`, what would be downloaded.
+          example: gtfs-validator 9.0.1 and a Java 25 runtime
+        bytes:
+          type: integer
+          format: int64
+          description: With `needs-install`, how much.
+        reason:
+          type: string
+          description: With `not-available`, why.
+
+    ValidatorUpgrade:
+      type: object
+      description: A newer validator than the one installed.
+      required: [version, bytes]
+      properties:
+        version:
+          type: string
+          example: 9.1.0
+        bytes:
+          type: integer
+          format: int64
+
+    ValidationRunRequest:
+      type: object
+      properties:
+        country_code:
+          type: string
+          description: ISO 3166-1 alpha-2, for the validator's phone number checks.
+          example: CA
+
+    ValidationProgressReading:
+      type: object
+      required: [phase, done, total, detail]
+      properties:
+        phase:
+          type: string
+          description: queued, downloading, validating or saving.
+        done:
+          type: integer
+          format: int64
+          description: Bytes so far while downloading.
+        total:
+          type: integer
+          format: int64
+          description: Bytes in all while downloading, or 0 when unknown.
+        detail:
+          type: string
+          description: What is being worked on, such as a file name.
+
+    ValidationRunSummary:
+      type: object
+      description: One validation of the open feed.
+      required: [id, validator_version, backend, status, started_at, duration_ms, artifacts]
+      properties:
+        id:
+          type: string
+        validator_version:
+          type: string
+        backend:
+          type: string
+          example: jar
+        status:
+          type: string
+          enum: [success, error]
+        started_at:
+          type: string
+          description: ISO 8601.
+        duration_ms:
+          type: integer
+          format: int64
+        error:
+          type: string
+          nullable: true
+        artifacts:
+          type: array
+          items:
+            type: string
+
+    ValidationRunList:
+      type: object
+      required: [runs]
+      properties:
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/ValidationRunSummary"
+
+    ValidationJob:
+      type: object
+      description: A download or a run in a worker thread.
+      required: [id, kind, state, progress]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [install, run]
+        state:
+          type: string
+          enum: [running, done, failed, cancelled]
+        progress:
+          $ref: "#/components/schemas/ValidationProgressReading"
+        error:
+          type: string
+          nullable: true
+          description: With `failed`, why.
+        run:
+          allOf:
+            - $ref: "#/components/schemas/ValidationRunSummary"
+          nullable: true
+          description: With a run that is `done`, the run.
 
     WorkspaceFeed:
       type: object
