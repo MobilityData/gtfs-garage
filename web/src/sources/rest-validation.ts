@@ -34,15 +34,15 @@ async function json<T>(response: Response): Promise<T> {
 function wait(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(abortError());
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(timer);
-        reject(abortError());
-      },
-      { once: true },
-    );
+    const aborted = () => {
+      clearTimeout(timer);
+      reject(abortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", aborted);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", aborted, { once: true });
   });
 }
 
@@ -81,6 +81,19 @@ export function statusOf(answer: Schemas["ValidationStatus"]): ValidationStatus 
 export function restValidationPort(baseUrl: string, config: () => Promise<AppConfig>): ValidationPort {
   const api = `${baseUrl}/api/validation`;
 
+  /**
+   * Start a job. Sent without the signal, so a cancel that lands while the
+   * request is in flight still learns the job's id and stops it on the server.
+   */
+  const start = async (url: string, init: RequestInit, events?: ValidationEvents): Promise<Job> => {
+    const job = await json<Job>(await fetch(url, init));
+    if (events?.signal?.aborted) {
+      void fetch(`${api}/jobs/${encodeURIComponent(job.id)}`, { method: "DELETE" }).catch(() => undefined);
+      throw abortError();
+    }
+    return job;
+  };
+
   /** Poll a job until it ends; cancel it on the server if the signal fires. */
   const follow = async (started: Job, events?: ValidationEvents): Promise<Job> => {
     let job = started;
@@ -111,13 +124,15 @@ export function restValidationPort(baseUrl: string, config: () => Promise<AppCon
     },
 
     async run(options, events) {
-      const started = await json<Job>(
-        await fetch(`${api}/runs`, {
+      if (events?.signal?.aborted) throw abortError();
+      const started = await start(
+        `${api}/runs`,
+        {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(options.countryCode ? { country_code: options.countryCode } : {}),
-          signal: events?.signal,
-        }),
+        },
+        events,
       );
       const job = await follow(started, events);
       if (!job.run) throw new Error("The server finished the run without describing it.");
@@ -136,7 +151,8 @@ export function restValidationPort(baseUrl: string, config: () => Promise<AppCon
     },
 
     async install(events) {
-      const started = await json<Job>(await fetch(`${api}/install`, { method: "POST", signal: events?.signal }));
+      if (events?.signal?.aborted) throw abortError();
+      const started = await start(`${api}/install`, { method: "POST" }, events);
       await follow(started, events);
     },
   };

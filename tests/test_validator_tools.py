@@ -113,7 +113,9 @@ def test_a_verified_download_lands_whole(served, tmp_path: Path):
     data = b"jar bytes" * 1000
     (folder / "v.jar").write_bytes(data)
     seen = []
-    dest = fetch_verified(f"{base}/v.jar", f"sha256:{sha(data)}", tmp_path / "out" / "v.jar", lambda d, t: seen.append((d, t)))
+    dest = fetch_verified(
+        f"{base}/v.jar", f"sha256:{sha(data)}", tmp_path / "out" / "v.jar", lambda d, t: seen.append((d, t))
+    )
     assert dest.read_bytes() == data
     assert seen[-1] == (len(data), len(data))
     assert not (tmp_path / "out" / "v.jar.part").exists()
@@ -179,12 +181,19 @@ def test_a_runtime_archive_keeps_java_runnable(tmp_path: Path):
 GITHUB_RELEASE = {
     "tag_name": "v9.0.1",
     "assets": [
-        {"name": "gtfs-validator-9.0.1-gui.jar", "size": 1, "digest": "sha256:" + "a" * 64, "browser_download_url": "x"},
+        {
+            "name": "gtfs-validator-9.0.1-gui.jar",
+            "size": 1,
+            "digest": "sha256:" + "a" * 64,
+            "browser_download_url": "x",
+        },
         {
             "name": "gtfs-validator-9.0.1-cli.jar",
             "size": 42438225,
             "digest": "sha256:" + "b" * 64,
-            "browser_download_url": "https://github.com/MobilityData/gtfs-validator/releases/download/v9.0.1/gtfs-validator-9.0.1-cli.jar",
+            "browser_download_url": (
+                "https://github.com/MobilityData/gtfs-validator/releases/download/v9.0.1/gtfs-validator-9.0.1-cli.jar"
+            ),
         },
     ],
 }
@@ -192,7 +201,12 @@ GITHUB_RELEASE = {
 
 def test_the_validator_is_the_cli_jar_of_the_release():
     asset = validator_from_release(GITHUB_RELEASE)
-    assert (asset.name, asset.version, asset.bytes, asset.sha256) == ("gtfs-validator-9.0.1-cli.jar", "9.0.1", 42438225, "b" * 64)
+    assert (asset.name, asset.version, asset.bytes, asset.sha256) == (
+        "gtfs-validator-9.0.1-cli.jar",
+        "9.0.1",
+        42438225,
+        "b" * 64,
+    )
 
 
 def test_a_release_without_a_digest_is_refused():
@@ -206,7 +220,14 @@ def test_the_runtime_comes_from_adoptiums_answer():
         {
             "release_name": "jdk-25.0.5+2",
             "version": {"major": 25, "semver": "25.0.5+2"},
-            "binary": {"package": {"name": "jre.tar.gz", "link": "https://example/jre.tar.gz", "size": 56303568, "checksum": "c" * 64}},
+            "binary": {
+                "package": {
+                    "name": "jre.tar.gz",
+                    "link": "https://example/jre.tar.gz",
+                    "size": 56303568,
+                    "checksum": "c" * 64,
+                }
+            },
         }
     ]
     asset = runtime_from_assets(assets)
@@ -294,7 +315,9 @@ def test_install_fetches_a_runtime_only_without_java_and_upgrades_in_place(serve
     runtime_asset = Asset("jre.tar.gz", "25", f"{base}/jre.tar.gz", runtime.stat().st_size, sha(runtime.read_bytes()))
     (folder / "gtfs-validator-9.0.1-cli.jar").write_bytes(b"old jar")
     releases = FixedReleases(jar_asset(base, "9.0.1", b"old jar"))
-    install = ValidatorInstall(tmp_path / "validator", find_system_java=lambda: None, releases=releases, runtime_release=lambda: runtime_asset)
+    install = ValidatorInstall(
+        tmp_path / "validator", find_system_java=lambda: None, releases=releases, runtime_release=lambda: runtime_asset
+    )
 
     assert install.needed().what == "gtfs-validator 9.0.1 and a Java 25 runtime"
     readings = []
@@ -358,7 +381,9 @@ def test_the_heap_grows_with_the_feed_and_stays_under_the_cap():
 @posix_only
 def test_a_run_writes_the_report_and_says_only_its_phase(fake_java: Path, tmp_path: Path, feed_dir: Path):
     seen = []
-    result = run_validator(fake_java, tmp_path / "v.jar", feed_dir, tmp_path / "out", "CA", lambda p, d: seen.append((p, d)))
+    result = run_validator(
+        fake_java, tmp_path / "v.jar", feed_dir, tmp_path / "out", "CA", lambda p, d: seen.append((p, d))
+    )
     assert result.outputs == ["report.json", "report.html", "system_errors.json"]
     assert seen == [("validating", ""), ("saving", "")]
     call = (fake_java.parent / "calls.log").read_text()

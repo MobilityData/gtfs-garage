@@ -156,7 +156,9 @@ def test_an_upload_is_validated_from_the_zip_it_arrived_as(tmp_path: Path, feed_
     app.state.validation.install = install
     with TestClient(app) as client:
         with feed_zip.open("rb") as handle:
-            assert client.post("/api/load", files={"file": ("my-feed.zip", handle, "application/zip")}).status_code == 200
+            assert (
+                client.post("/api/load", files={"file": ("my-feed.zip", handle, "application/zip")}).status_code == 200
+            )
         job = finish(client, client.post("/api/validation/runs").json())
         assert job["run"]["status"] == "success"
         call = (java.parent / "calls.log").read_text()
@@ -172,3 +174,42 @@ def test_a_feed_whose_files_are_gone_cannot_be_validated(tmp_path: Path, feed_di
         shutil.rmtree(copied)
         answer = client.post("/api/validation/runs")
         assert answer.status_code == 409 and "no longer on disk" in answer.json()["detail"]
+
+
+def test_a_job_that_raises_anything_still_ends(tmp_path: Path, feed_dir: Path, java: Path):
+    install = FakeInstall(java)
+
+    def broken(progress=None, cancelled=None):
+        raise RuntimeError("the archive was damaged")
+
+    install.install = broken
+    with client_for(tmp_path, feed_dir, install) as client:
+        job = finish(client, client.post("/api/validation/install").json())
+        assert job["state"] == "failed" and "damaged" in job["error"]
+        assert client.post("/api/validation/install").status_code == 202  # not stuck busy
+
+
+def test_the_slot_a_run_writes_into_is_held_until_it_ends(tmp_path: Path, feed_dir: Path, java: Path, monkeypatch):
+    monkeypatch.setenv("FAKE_SLEEP", "30")
+    install = FakeInstall(java)
+    install.ready = True
+    with client_for(tmp_path, feed_dir, install) as client:
+        registry = client.app.state.feeds
+        slot = registry.current_slot().id
+        job = client.post("/api/validation/runs").json()
+        assert client.app.state.validation.busy_slots() == {slot}
+        assert slot in registry.held_slots()
+        client.delete(f"/api/validation/jobs/{job['id']}")
+        assert finish(client, job)["state"] == "cancelled"
+        assert client.app.state.validation.busy_slots() == set()
+
+
+def test_shutting_down_stops_a_running_validator(tmp_path: Path, feed_dir: Path, java: Path, monkeypatch):
+    monkeypatch.setenv("FAKE_SLEEP", "30")
+    install = FakeInstall(java)
+    install.ready = True
+    client = client_for(tmp_path, feed_dir, install)
+    with client:
+        job = client.post("/api/validation/runs").json()
+        service = client.app.state.validation
+    assert service.job(job["id"]).state == "cancelled"

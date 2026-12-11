@@ -56,7 +56,9 @@ class RunStore:
         self.tool = tool
         self.root = slot_dir / RUNS / tool
 
-    def create(self, backend: str, version: str = "", options: dict | None = None, input: dict | None = None) -> tuple[RunManifest, Path]:
+    def create(
+        self, backend: str, version: str = "", options: dict | None = None, input: dict | None = None
+    ) -> tuple[RunManifest, Path]:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
         run_id = f"{stamp}-{uuid.uuid4().hex[:6]}"
         folder = self.root / run_id

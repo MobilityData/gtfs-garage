@@ -28,6 +28,8 @@ from gtfs_garage_core.tools.validator.releases import ReleaseError
 
 TOOL = "validator"
 BACKEND = "jar"
+# Finished jobs kept for the viewer to read; older ones are forgotten.
+KEEP_JOBS = 20
 
 
 class ValidationBusy(RuntimeError):
@@ -49,6 +51,10 @@ class Job:
     detail: str = ""
     error: str | None = None
     run_id: str | None = None
+    # The slot a run writes into, and its runs: the feed shown may change meanwhile.
+    slot_id: str | None = None
+    store: RunStore | None = None
+    thread: threading.Thread | None = None
     cancel: threading.Event = field(default_factory=threading.Event)
 
     def payload(self, run: RunManifest | None = None) -> dict[str, Any]:
@@ -92,6 +98,8 @@ class ValidationService:
         self._lock = threading.Lock()
         self._jobs: dict[str, Job] = {}
         self._active: Job | None = None
+        # The slot a run is writing into is not deleted under it.
+        registry.busy_slots = self.busy_slots
 
     # ------------------------------------------------------------------ status
 
@@ -120,8 +128,42 @@ class ValidationService:
                 raise ValidationBusy("A validation or a download is already under way.")
             job = Job(id=uuid.uuid4().hex[:12], kind=kind)
             self._jobs[job.id] = job
+            for old in list(self._jobs)[:-KEEP_JOBS]:
+                del self._jobs[old]
             self._active = job
             return job
+
+    def _launch(self, job: Job, name: str, work) -> None:
+        """Run `work` in a thread that always leaves the job finished, whatever it raises."""
+
+        def guarded() -> None:
+            try:
+                work()
+            except Exception as exc:  # a job must never stay running
+                job.error = str(exc) or type(exc).__name__
+                job.state = "failed"
+            finally:
+                if job.state == "running":
+                    job.state = "failed"
+                    job.error = job.error or "The job stopped unexpectedly."
+
+        job.thread = threading.Thread(target=guarded, name=name, daemon=True)
+        job.thread.start()
+
+    def busy_slots(self) -> set[str]:
+        active = self._active
+        if active is not None and active.state == "running" and active.slot_id:
+            return {active.slot_id}
+        return set()
+
+    def shutdown(self, timeout: float = 10) -> None:
+        """Cancel the running job and wait for it, so no validator outlives the server."""
+        active = self._active
+        if active is None or active.state != "running":
+            return
+        active.cancel.set()
+        if active.thread is not None:
+            active.thread.join(timeout)
 
     @property
     def busy(self) -> bool:
@@ -132,12 +174,7 @@ class ValidationService:
         return self._jobs.get(job_id)
 
     def job_payload(self, job: Job) -> dict[str, Any]:
-        run = None
-        if job.run_id and job.state == "done":
-            try:
-                run = self._store().get(job.run_id)
-            except ValidationUnavailable:
-                pass
+        run = job.store.get(job.run_id) if job.store and job.run_id and job.state == "done" else None
         return job.payload(run)
 
     def cancel(self, job_id: str) -> Job | None:
@@ -161,14 +198,17 @@ class ValidationService:
             except (DownloadError, ReleaseError, OSError) as exc:
                 job.state, job.error = "failed", str(exc)
 
-        threading.Thread(target=work, name="validator-install", daemon=True).start()
+        self._launch(job, "validator-install", work)
         return job
 
-    def _store(self) -> RunStore:
+    def _slot(self):
         slot = self.registry.current_slot()
         if slot is None:
             raise ValidationUnavailable("No feed is open.")
-        return RunStore(slot.root, TOOL)
+        return slot
+
+    def _store(self) -> RunStore:
+        return RunStore(self._slot().root, TOOL)
 
     def start_run(self, country_code: str | None = None) -> Job:
         installed = self.install.installed()
@@ -176,12 +216,14 @@ class ValidationService:
             raise ValidationUnavailable("The validator is not downloaded yet.")
         try:
             feed = self.registry.validation_input()
-            store = self._store()
+            slot = self._slot()
+            store = RunStore(slot.root, TOOL)
         except NoFeedLoadedError:
             raise ValidationUnavailable("No feed is open.")
         except GtfsLoadError as exc:
             raise ValidationUnavailable(str(exc))
         job = self._start("run")
+        job.slot_id, job.store = slot.id, store
         options = {"country_code": country_code} if country_code else {}
         try:
             manifest, folder = store.create(
@@ -203,7 +245,11 @@ class ValidationService:
                 result = run_validator(
                     installed.java, installed.jar, feed, folder, country_code, progress, job.cancel.is_set
                 )
-                manifest.status, manifest.duration_ms, manifest.artifacts = "success", result.duration_ms, result.outputs
+                manifest.status, manifest.duration_ms, manifest.artifacts = (
+                    "success",
+                    result.duration_ms,
+                    result.outputs,
+                )
                 store.save(manifest)
                 job.state = "done"
             except ValidationCancelled:
@@ -211,11 +257,16 @@ class ValidationService:
                 job.state = "cancelled"
             except (ValidationFailed, OSError) as exc:
                 manifest.status, manifest.error = "error", str(exc)
-                store.save(manifest)
+                try:
+                    store.save(manifest)
+                except OSError:
+                    # The run's folder is gone: there is no run to describe.
+                    job.state, job.error = "failed", str(exc)
+                    return
                 # The run finished without a report: the port resolves it as a failed run.
                 job.state = "done"
 
-        threading.Thread(target=work, name="validator-run", daemon=True).start()
+        self._launch(job, "validator-run", work)
         return job
 
     # ------------------------------------------------------------------- runs

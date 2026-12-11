@@ -14,7 +14,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -110,6 +110,9 @@ class FeedRegistry:
     def __init__(self, optimise: bool = True, workspace: Workspace | None = None) -> None:
         self._feed: GtfsFeed | None = None
         self._source: str | None = None
+        # Slots that something other than an open feed is using, such as a
+        # validation writing its run into one. Set by whoever uses them.
+        self.busy_slots: Callable[[], set[str]] = set
         # What `load` was given to read: a path, an upload in the slot, or a
         # slot's Parquet on reopen. Validation reads the original files.
         self._given: str | None = None
@@ -306,13 +309,16 @@ class FeedRegistry:
             path = Path(candidate) if candidate else None
             if path is not None and path.exists() and path.resolve() != parquet:
                 return path
-        raise GtfsLoadError("This feed's original files are no longer on disk. Open it again from its source to validate it.")
+        raise GtfsLoadError(
+            "This feed's original files are no longer on disk. Open it again from its source to validate it."
+        )
 
     def held_slots(self) -> set[str]:
         """Slots whose files are open, and so must not be deleted."""
         with self._lock:
             feeds = [self._feed, *(retired for retired, _ in self._retired)]
-        return {feed.slot.id for feed in feeds if feed is not None and feed.slot is not None}
+        held = {feed.slot.id for feed in feeds if feed is not None and feed.slot is not None}
+        return held | self.busy_slots()
 
     def begin_load(self) -> None:
         self.progress = LoadProgress(phase=PHASE_START, running=True)

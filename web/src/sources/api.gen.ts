@@ -2409,6 +2409,13 @@ export interface operations {
                     "application/json": components["schemas"]["ValidationJob"];
                 };
             };
+            /** @description `country_code` is not two letters. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Quality is off on this server. */
             403: {
                 headers: {
@@ -2480,6 +2487,13 @@ export interface operations {
                     "application/json": components["schemas"]["ValidationJob"];
                 };
             };
+            /** @description Quality is off on this server. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description No such job. */
             404: {
                 headers: {
@@ -2508,6 +2522,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ValidationJob"];
                 };
+            };
+            /** @description Quality is off on this server. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description No such job. */
             404: {

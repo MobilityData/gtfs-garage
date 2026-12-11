@@ -163,6 +163,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
+        # Stop a running validator first: its java would outlive the server.
+        app.state.validation.shutdown()
         registry.close()  # release the DuckDB connection and any uploaded files
         demo_feeds.close()
 

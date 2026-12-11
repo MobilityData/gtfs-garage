@@ -314,7 +314,9 @@ def _require_quality(request: Request) -> None:
 def _require_tour_studio(request: Request) -> None:
     """Writing tours and demos to the workdir is the Tour Studio's alone."""
     if not getattr(request.app.state, "tour_studio", False):
-        raise HTTPException(status_code=403, detail="The Tour Studio is off on this server: start it with --tour-studio.")
+        raise HTTPException(
+            status_code=403, detail="The Tour Studio is off on this server: start it with --tour-studio."
+        )
 
 
 @router.get("/quality/demos", response_model=DemoListResponse, tags=["quality"])
@@ -405,7 +407,6 @@ def remove_saved_guide(request: Request, code: str) -> dict[str, Any]:
     return {"guides": saved_guides.list_saved(workspace)}
 
 
-
 # ---------------------------------------------------------------- validation
 
 
@@ -414,7 +415,9 @@ def _validation(request: Request) -> ValidationService:
     return request.app.state.validation
 
 
-@router.get("/validation/status", response_model=ValidationStatus, response_model_exclude_none=True, tags=["validation"])
+@router.get(
+    "/validation/status", response_model=ValidationStatus, response_model_exclude_none=True, tags=["validation"]
+)
 def get_validation_status(request: Request) -> dict[str, Any]:
     """Whether the open feed can be validated, and what is needed first."""
     return _validation(request).status()
@@ -487,6 +490,7 @@ def cancel_validation_job(request: Request, job_id: str) -> dict[str, Any]:
     if job is None:
         raise HTTPException(status_code=404, detail="No such job.")
     return service.job_payload(job)
+
 
 @router.post("/load", response_model=TablesResponse)
 def load_feed(

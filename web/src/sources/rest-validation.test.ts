@@ -96,6 +96,20 @@ describe("restValidationPort", () => {
     expect(calls).toContain("DELETE /api/validation/jobs/j1");
   });
 
+  it("stops a job on the server when cancelled before it started", async () => {
+    const controller = new AbortController();
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (init?.method === "POST") controller.abort();
+      return new Response(JSON.stringify(job("running")), { status: 202 });
+    });
+    await expect(restValidationPort("", config(true)).run({}, { signal: controller.signal })).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(calls).toEqual(["POST /api/validation/runs", "DELETE /api/validation/jobs/j1"]);
+  });
+
   it("raises a failed download with the server's reason", async () => {
     vi.useFakeTimers();
     server({

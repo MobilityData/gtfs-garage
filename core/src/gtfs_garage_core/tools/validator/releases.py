@@ -109,7 +109,9 @@ def runtime_from_assets(assets: list) -> Asset:
 def latest_runtime() -> Asset:
     where = adoptium_platform()
     if where is None:
-        raise ReleaseError(f"No Java runtime is published for {sys.platform} on {platform.machine()}; install Java 17 or later.")
+        raise ReleaseError(
+            f"No Java runtime is published for {sys.platform} on {platform.machine()}; install Java 17 or later."
+        )
     os_name, arch = where
     available = _get_json(f"{ADOPTIUM}/info/available_releases")
     lts = available.get("most_recent_lts") if isinstance(available, dict) else None

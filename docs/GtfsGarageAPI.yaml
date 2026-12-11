@@ -715,6 +715,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ValidationJob"
+        "400":
+          description: "`country_code` is not two letters."
         "403":
           description: Quality is off on this server.
         "409":
@@ -766,6 +768,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ValidationJob"
+        "403":
+          description: Quality is off on this server.
         "404":
           description: No such job.
     delete:
@@ -785,6 +789,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ValidationJob"
+        "403":
+          description: Quality is off on this server.
         "404":
           description: No such job.
 
