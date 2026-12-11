@@ -192,6 +192,8 @@ class TestServingTheUi:
 
         assert response.status_code == 200
         assert "GTFS Garage" in response.text
+        # A rebuilt interface must reach a browser that has the page cached.
+        assert response.headers["cache-control"] == "no-cache"
 
 
 def test_loading_a_second_feed_replaces_the_first(client: TestClient, feed_zip: Path):

@@ -215,7 +215,9 @@ def create_app(
     def index() -> Response:
         if not frontend_is_built():
             return HTMLResponse(FRONTEND_MISSING_PAGE, status_code=503)
-        return FileResponse(static_root / "index.html")
+        # Asked for again on every visit: the page names the build's scripts,
+        # and a browser that kept an old copy would run an old build.
+        return FileResponse(static_root / "index.html", headers={"Cache-Control": "no-cache"})
 
     @app.get("/studio", include_in_schema=False, response_model=None)
     def studio() -> Response:
