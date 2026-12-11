@@ -912,7 +912,14 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
   const unsubscribeValidation = validation.subscribe((view, changed) => {
     if (destroyed || state.view.screen !== "quality") return;
     if (changed) {
-      void screenPane.show(state.view);
+      void screenPane.show(state.view).then(() => {
+        // The Validate button that started the run is gone with the screen it
+        // was on, so its focus moves to the Cancel that replaces it.
+        if (view.kind !== "running" && view.kind !== "installing") return;
+        const active = document.activeElement;
+        if (active && active !== document.body && !dom.el("screen-pane").contains(active)) return;
+        root.querySelector<HTMLElement>('[data-el="validation-cancel"]')?.focus();
+      });
       return;
     }
     const line = root.querySelector<HTMLElement>('[data-el="validation-progress"]');

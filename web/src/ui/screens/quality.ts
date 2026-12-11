@@ -145,16 +145,35 @@ export function validationPanel(session: ValidationSession | undefined, hasRepor
     }
     case "installing":
     case "running":
-      return row([
-        node("span", { class: "explore-hint", "data-el": "validation-progress", text: progressText(view) }),
-        button("Cancel", () => session.cancel()),
-      ]);
+      // The whole screen shows these; see busy().
+      return null;
     case "failed":
       return row([
         node("span", { class: "explore-error", text: view.message }),
         button("Try again", () => void (view.retry === "install" ? session.install(true) : session.validate())),
       ]);
   }
+}
+
+/**
+ * The whole screen while a download or a run is under way, so the wait is
+ * plain to see. The report under it, if any, comes back when the run ends.
+ */
+function busy(session: ValidationSession): HTMLElement | null {
+  const view = session.view();
+  if (view.kind !== "installing" && view.kind !== "running") return null;
+  const cancel = button("Cancel", () => session.cancel());
+  cancel.setAttribute("data-el", "validation-cancel");
+  return node("div", { class: "explore quality quality-busy", "aria-busy": "true" }, [
+    node("h2", { text: "Quality" }),
+    node("div", { class: "quality-busy-body" }, [
+      // A fixed label: the line under it changes every second, which a live
+      // region would read out each time.
+      node("div", { class: "quality-spinner", role: "status", "aria-label": "Validation in progress" }),
+      node("p", { "data-el": "validation-progress", text: progressText(view) }),
+      cancel,
+    ]),
+  ]);
 }
 
 /** An empty-state screen with the validation panel under what it says. */
@@ -444,6 +463,8 @@ function renderDetail(code: string, report: ValidationReport, catalog: Catalog, 
 export function renderQuality(catalog: Catalog, context: ScreenContext, argument?: string): HTMLElement {
   const quality = context.quality;
   if (!quality) return node("div", { class: "explore-error", text: "This viewer was mounted without a Quality context." });
+  const running = quality.validation && busy(quality.validation);
+  if (running) return running;
   const report = quality.report();
   if (!report) return withValidation(noReport(quality), quality);
   return argument ? renderDetail(argument, report, catalog, context, quality) : renderList(report, catalog, context, quality);
@@ -453,6 +474,9 @@ export const qualityScreen: Screen<{ catalog: Catalog; argument?: string }> = {
   id: "quality",
   label: "Quality",
   title: "Read a gtfs-validator report against this feed, and walk through what it found",
+  // A report has nothing to place on the map; a tour that draws on it makes
+  // room for it while it does (see map-room.ts).
+  layout: "none",
   available: () => true,
   fetch: async (_source: ViewerSource, argument?: string) => ({ catalog: await loadCatalog(), argument }),
   render: ({ catalog, argument }, context) => renderQuality(catalog, context, argument),

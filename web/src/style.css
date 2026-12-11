@@ -1634,6 +1634,30 @@
 .gtfs-viewer .quality-validate { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0; }
 .gtfs-viewer .quality-validate .explore-hint { margin: 0; }
 .gtfs-viewer .quality-validate .explore-error { margin: 0; padding: 0; color: var(--sev-err); }
+/* Validating or downloading: the screen is given over to the wait. */
+.gtfs-viewer .quality-busy { display: flex; flex-direction: column; min-height: 100%; box-sizing: border-box; }
+.gtfs-viewer .quality-busy-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+}
+.gtfs-viewer .quality-busy-body p { margin: 0; font-size: 15px; }
+.gtfs-viewer .quality-spinner {
+  width: 44px;
+  height: 44px;
+  border: 4px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: gtfs-quality-spin 0.9s linear infinite;
+}
+@keyframes gtfs-quality-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .gtfs-viewer .quality-spinner { animation-duration: 3s; }
+}
 .gtfs-viewer .quality-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 .gtfs-viewer h2.quality-code { font-size: 16px; }
 .gtfs-viewer .quality-mismatch {

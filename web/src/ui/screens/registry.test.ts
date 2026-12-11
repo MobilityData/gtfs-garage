@@ -49,13 +49,14 @@ describe("defaultScreens", () => {
 
   it("says where each screen wants the map", () => {
     const layout = Object.fromEntries(defaultScreens.map((s) => [s.id, s.layout ?? "beside"]));
-    // The overview has nothing to draw; the timetable needs the width a side
-    // map would take, so the map becomes a band over it.
+    // The overview has nothing to draw, nor has a report until a tour draws
+    // on it; the timetable needs the width a side map would take, so the map
+    // becomes a band over it.
     expect(layout).toEqual({
       overview: "none",
       calendar: "none",
       routes: "beside",
-      quality: "beside",
+      quality: "none",
       route: "beside",
       timetable: "above",
       tours: "none",

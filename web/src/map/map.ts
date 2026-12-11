@@ -24,6 +24,7 @@ import {
   STOP_RADIUS_FOCUSED,
   type SourceId,
 } from "./layers";
+import { borrowMapRoom, returnMapRoom } from "../ui/map-room";
 import { positionAt, schedule } from "./motion";
 import { createRedrawSchedule } from "./redraw";
 
@@ -487,8 +488,10 @@ export class MapController {
     this.annotationLabels = [];
     if (!annotation) {
       await this.setSourceData("annotation", EMPTY_FEATURE_COLLECTION);
+      if (returnMapRoom(this.dom.el("content"))) this.resize();
       return;
     }
+    if (borrowMapRoom(this.dom.el("content"))) this.resize();
     if (!this.isVisible()) this.setVisible(true);
     if (this.pendingRefresh) await this.pendingRefresh;
     await this.setSourceData("annotation", annotation.features);
