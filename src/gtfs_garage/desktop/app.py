@@ -56,7 +56,8 @@ def free_port() -> int:
 
 
 def start_server(feed: str | None, workdir: str | None = None) -> tuple[uvicorn.Server, threading.Thread, str]:
-    app = create_app(feed, workdir=workdir)
+    # The window has no command line to pass --quality, so the app always has it.
+    app = create_app(feed, workdir=workdir, quality=True)
     port = free_port()
     server = uvicorn.Server(uvicorn.Config(app, host=HOST, port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
@@ -120,6 +121,8 @@ def self_test(feed: str) -> int:
             stops = fetch(url + "/api/geojson/stops")
             if b'"Feature"' not in stops:
                 failures.append("the map data had no stops")
+            if not json.loads(fetch(url + "/api/config") or b"{}").get("validation"):
+                failures.append("the Quality screen cannot validate in this build")
             if "Maintained with" not in credits_html():
                 failures.append("the About text is missing from this build")
         finally:

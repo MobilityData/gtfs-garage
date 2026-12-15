@@ -11,6 +11,8 @@ from pathlib import Path
 
 MIN_MAJOR = 17
 
+MACOS_JAVA_STUB = Path("/usr/bin/java")
+
 _VERSION = re.compile(r'version "(?P<version>[^"]+)"')
 
 
@@ -46,6 +48,17 @@ def version_of(java: Path) -> int | None:
     return major_version(result.stderr + result.stdout)
 
 
+def macos_java_home() -> Path | None:
+    """The `java` of the JDK macOS would pick, asked without starting it, so no
+    dialog appears when there is none."""
+    try:
+        result = subprocess.run(["/usr/libexec/java_home"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    home = result.stdout.strip()
+    return Path(home) / "bin" / "java" if result.returncode == 0 and home else None
+
+
 def find_system(min_major: int = MIN_MAJOR) -> Path | None:
     """A Java on this computer, from JAVA_HOME and then PATH, that is new enough."""
     candidates: list[Path] = []
@@ -53,6 +66,10 @@ def find_system(min_major: int = MIN_MAJOR) -> Path | None:
     if home:
         candidates.append(Path(home) / "bin" / java_name())
     found = shutil.which("java")
+    if found and sys.platform == "darwin" and Path(found) == MACOS_JAVA_STUB:
+        # Running the stub with no JDK installed pops up macOS's "install Java"
+        # dialog, and the viewer asks for a Java every time a dataset opens.
+        found = str(macos_java_home() or "")
     if found:
         candidates.append(Path(found))
     for java in candidates:
