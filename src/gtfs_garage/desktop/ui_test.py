@@ -143,6 +143,8 @@ class UiTest:
             ("Routes lists the feed's routes", self.routes_listed),
             ("a route opens with its map", self.route_opens),
             ("Files shows the rows of stops.txt", self.stops_table_opens),
+            ("the Tour Studio opens in the window", self.studio_opens),
+            ("Close studio goes back to the same view", self.studio_closes),
         ]
         for name, action in steps:
             if not self.step(name, action):
@@ -197,6 +199,26 @@ class UiTest:
         if not self.js("__uiTest.clickText('[data-el=\"sidebar\"] .table-tab', 'stops')"):
             raise StepFailed("no stops file is listed")
         self.wait_until("location.search.includes('table=stops')", "stops.txt did not open")
+        self.wait_until("__uiTest.count('[data-el=\"table-scroll\"] tbody tr') > 0", "stops.txt shows no rows")
+
+    def studio_opens(self) -> None:
+        # A script's window.open opens nothing here, so the studio must replace the viewer.
+        self.js("__uiTest.el('[data-el=\"studio-btn\"]').click()")
+        self.wait_until(
+            "location.pathname === '/studio' && document.querySelector('#gtfs-garage.tour-studio')",
+            "the Tour Studio did not open in the window",
+        )
+        self.js(HELPERS)
+        self.wait_until("__uiTest.text('.tour-bar-title') === 'Tour Studio'", "the studio shows no title")
+
+    def studio_closes(self) -> None:
+        if not self.js("__uiTest.clickText('.tour-bar-back', 'Close studio')"):
+            raise StepFailed("no Close studio button")
+        self.wait_until(
+            "location.pathname === '/' && location.search.includes('table=stops')",
+            "Close studio did not go back to stops.txt",
+        )
+        self.js(HELPERS)
         self.wait_until("__uiTest.count('[data-el=\"table-scroll\"] tbody tr') > 0", "stops.txt shows no rows")
 
 

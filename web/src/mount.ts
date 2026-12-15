@@ -34,7 +34,7 @@ import type { ValidationPort } from "./validation/port";
 import { progressText, ValidationSession } from "./validation/session";
 import { TourSession } from "./quality/session";
 import { GuideLibrary, guideStoreFor, LocalGuideStore, moveBrowserTours } from "./quality/guide-store";
-import { handOver, parseHandedOver, takeHandOver } from "./quality/hand-over";
+import { handOver, openStudioAt, parseHandedOver, studioReturn, takeHandOver } from "./quality/hand-over";
 import { studioSource } from "./quality/studio-source";
 import type { TourEditor } from "./quality/editor/editor";
 
@@ -153,6 +153,12 @@ export interface ViewerOptions {
    * a host embedding the viewer leaves it off.
    */
   editTours?: boolean;
+  /**
+   * Open the Tour Studio at `path`, a `/studio` address with its query. By
+   * default, a tab of its own; a host with no tabs, such as the desktop app,
+   * opens it in place.
+   */
+  openStudio?: (path: string) => void;
   /** Base URL for the default REST source. Defaults to the current origin. */
   baseUrl?: string;
   /**
@@ -535,9 +541,10 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
       map?.mute?.(tourSession.locked);
     },
     closeStudio: () => {
-      // A tab the viewer opened can close itself; one typed in goes back to the viewer.
+      // A tab the viewer opened can close itself; otherwise go back to where
+      // the studio was opened from, or to the viewer when it was typed in.
       window.close();
-      window.location.href = "/";
+      window.location.href = studioReturn();
     },
   });
   /** May the reader navigate now? Not while a tour session holds the viewer, save between notices in Tours. */
@@ -644,12 +651,14 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
     await assistant?.start(code, 0);
   };
 
+  const showStudio = (path: string): void => openStudioAt(path, options.openStudio);
+
   /** In the viewer, "Edit tour" opens the studio in a tab of its own, with this tab's report for the notice. */
   const openStudio = (code: string, sample: number, prefer: "report" | "demo"): void => {
     const report = qualityStore.report();
     handOver({ feed: dom.el("source-label").textContent ?? "", name: qualityStore.fileName(), report: report ? JSON.stringify(report) : null });
     const params = new URLSearchParams({ notice: code, sample: String(sample), from: prefer });
-    window.open(`/studio?${params}`, "gtfs-garage-studio");
+    showStudio(`/studio?${params}`);
   };
 
   const navigator = new Navigator(dom, options.history ?? memoryHistory(), state, (view) => {
@@ -817,7 +826,7 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
       ? (code, demoId) =>
           studio
             ? void playTour(code, demoId)
-            : void window.open(`/studio?${new URLSearchParams({ notice: code, play: demoId })}`, "gtfs-garage-studio")
+            : showStudio(`/studio?${new URLSearchParams({ notice: code, play: demoId })}`)
       : undefined,
   };
 
@@ -943,7 +952,7 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
       dom.el("options-panel").classList.add("hidden");
       // Opened from the menu, the studio has no notice and so no report to try.
       handOver({ feed: "", name: "", report: null });
-      window.open("/studio", "gtfs-garage-studio");
+      showStudio("/studio");
     });
   }
   // Tours saved in this browser before the workdir kept them move there, once:

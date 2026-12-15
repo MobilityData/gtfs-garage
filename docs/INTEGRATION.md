@@ -99,6 +99,7 @@ Both `mount` and `<GtfsGarage>` take the same options.
 | `history` | `memoryHistory()` | Where Back goes. The default is a stack the viewer keeps to itself, so **your address bar is left alone**. Pass `browserHistory()` to make a view a shareable link, which only makes sense if the viewer owns the page. |
 | `quality` | off | The Quality section: `true`, or a `QualityOptions` object (below). Off, there is no Quality screen and no tours. See [QUALITY.md](QUALITY.md). |
 | `editTours` | false | Writing tours: the Tour Studio, "Edit tour" and the Tours screen. For the local application only, which saves tours to its workdir; leave it off when embedding. `studio: true` requires it. |
+| `openStudio` | a new tab | How "Open Tour Studio", "Edit tour" and "Play" open the studio, given its `/studio` path. For a host with no tabs. |
 
 `editTours` only hides the editor in the viewer. The gtfs-garage server
 refuses to save or remove tours and demos, and serves no Tour Studio, unless

@@ -10,7 +10,7 @@ changed for you.
 Quality is off by default. Start the local application with
 `gtfs-garage --quality` (or `scripts/run-app.sh --quality`) to turn it on. The
 Tour Studio, for writing tours, has its own flag, `--tour-studio`, which turns
-on Quality too.
+on Quality too. The desktop app has both on.
 
 Each step is a card floating beside what it points at, with an arrow at it. The
 rest of the viewer is dimmed, with holes over the rows and the map the step is
@@ -27,7 +27,8 @@ samples.
 ## Editing tours
 
 Tours are written in the **Tour Studio**, the viewer at `/studio`, opened in a
-tab of its own from **Options → Open Tour Studio**, or from **Edit tour** (or
+tab of its own (in the desktop app, in place of the viewer, with **Close
+studio** to go back) from **Options → Open Tour Studio**, or from **Edit tour** (or
 **Create tour**) beside a notice in **Tours** (**Options → Open Tours**) or a
 finding on the Quality screen. Your viewer tab keeps its feed: the studio
 tries tours on demo feeds the server serves beside it, and saves to the same

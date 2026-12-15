@@ -40,4 +40,7 @@ void flags.then(({ quality, editTours }) => mount(root, {
   // The local application is where tours are written, and saved to the workdir.
   quality,
   editTours,
+  // The desktop app's window has no tabs, and a script's window.open there
+  // opens nothing or the system browser, so the studio replaces the viewer.
+  openStudio: "pywebview" in window ? (path) => window.location.assign(path) : undefined,
 }));

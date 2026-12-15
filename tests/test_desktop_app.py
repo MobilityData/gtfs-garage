@@ -40,13 +40,16 @@ def test_the_self_test_serves_the_feed_and_reports_a_missing_interface(monkeypat
     assert "cannot validate" not in errors
 
 
-def test_the_desktop_server_can_validate(tmp_path):
+def test_the_desktop_server_can_validate_and_write_tours(tmp_path):
     server, thread, url = app.start_server(MINI_FEED, workdir=str(tmp_path))
     try:
         config = json.loads(app.fetch(url + "/api/config"))
+        saved = app.saved_tours_folder(server)
     finally:
         app.stop_server(server, thread)
     assert config["quality"] is True and config["validation"] is True
+    assert config["tour_studio"] is True
+    assert saved == tmp_path / "guides"
 
 
 def test_self_test_runs_without_opening_a_window(monkeypatch):
