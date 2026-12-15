@@ -41,6 +41,7 @@ import uvicorn
 
 from gtfs_garage import __version__
 from gtfs_garage.desktop import updates
+from gtfs_garage.quality.saved_guides import guides_directory
 from gtfs_garage.server.app import create_app, frontend_is_built
 
 HOST = "127.0.0.1"
@@ -56,8 +57,9 @@ def free_port() -> int:
 
 
 def start_server(feed: str | None, workdir: str | None = None) -> tuple[uvicorn.Server, threading.Thread, str]:
-    # The window has no command line to pass --quality, so the app always has it.
-    app = create_app(feed, workdir=workdir, quality=True)
+    # The window has no command line to pass --quality or --tour-studio, so the
+    # app always has both.
+    app = create_app(feed, workdir=workdir, quality=True, tour_studio=True)
     port = free_port()
     server = uvicorn.Server(uvicorn.Config(app, host=HOST, port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
@@ -121,8 +123,11 @@ def self_test(feed: str) -> int:
             stops = fetch(url + "/api/geojson/stops")
             if b'"Feature"' not in stops:
                 failures.append("the map data had no stops")
-            if not json.loads(fetch(url + "/api/config") or b"{}").get("validation"):
+            config = json.loads(fetch(url + "/api/config") or b"{}")
+            if not config.get("validation"):
                 failures.append("the Quality screen cannot validate in this build")
+            if not config.get("tour_studio") or b"<title>GTFS Garage</title>" not in fetch(url + "/studio"):
+                failures.append("the Tour Studio is missing from this build")
             if "Maintained with" not in credits_html():
                 failures.append("the About text is missing from this build")
         finally:
@@ -148,6 +153,20 @@ def reveal(path: Path) -> None:
         os.startfile(path.parent)  # type: ignore[attr-defined]
     else:
         subprocess.run(["xdg-open", str(path.parent)], check=False)
+
+
+def saved_tours_folder(server: uvicorn.Server) -> Path:
+    return guides_directory(server.config.app.state.workspace)
+
+
+def open_folder(folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "darwin":
+        subprocess.run(["open", str(folder)], check=False)
+    elif sys.platform.startswith("win"):
+        os.startfile(folder)  # type: ignore[attr-defined]
+    else:
+        subprocess.run(["xdg-open", str(folder)], check=False)
 
 
 INSTALL_STEPS = {
@@ -287,12 +306,16 @@ def main(argv: list[str] | None = None) -> int:
         page = f"<h3 style='font-family:sans-serif;text-align:center'>{TITLE} {__version__}</h3>" + credits_html()
         webview.create_window(f"About {TITLE}", html=page, width=420, height=260, resizable=False)
 
+    # The Tour Studio saves tours to the workdir, which lives in a cache folder
+    # nobody would find otherwise.
+    tours = Menu("Tours", [MenuAction("Show Saved Tours", lambda: open_folder(saved_tours_folder(server)))])
     if sys.platform == "darwin":
         # macOS has its own About panel, which shows credits.html from the app's
         # Resources; items under the '__app__' title join that application menu.
-        menu = [Menu("__app__", [MenuAction("Check for Updates…", check_for_updates)])]
+        menu = [Menu("__app__", [MenuAction("Check for Updates…", check_for_updates)]), tours]
     else:
         menu = [
+            tours,
             Menu(
                 "Help",
                 [
@@ -300,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
                     MenuSeparator(),
                     MenuAction(f"About {TITLE}", show_about),
                 ],
-            )
+            ),
         ]
 
     # Windows loads a window icon only from an .ico and crashes on a PNG; given

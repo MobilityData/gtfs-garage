@@ -40,4 +40,8 @@ void flags.then(({ quality, editTours }) => mount(root, {
   // The local application is where tours are written, and saved to the workdir.
   quality,
   editTours,
+  // The desktop app's window has no tabs, and a script's window.open there
+  // opens nothing or the system browser, so the studio replaces the viewer.
+  // Asked on each click: pywebview adds itself only once the page has loaded.
+  openStudio: (path) => ("pywebview" in window ? window.location.assign(path) : window.open(path, "gtfs-garage-studio")),
 }));

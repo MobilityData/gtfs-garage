@@ -87,7 +87,7 @@ const options = () => `
       <div data-el="options-section-title">Quality tours</div>
       <p class="options-hint">Write and try the tour the Quality assistant plays for any notice, on demo feeds.</p>
       <button data-el="tours-btn">Open Tours</button>
-      <button data-el="studio-btn" title="Write and try tours in a tab of their own">Open Tour Studio</button>
+      <button data-el="studio-btn" title="Write and try tours">Open Tour Studio</button>
     </section>
 
     <section data-el="metrics-section" hidden>

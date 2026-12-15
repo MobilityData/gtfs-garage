@@ -40,7 +40,7 @@ def notice_fields(code: str) -> set[str] | None:
     return None if notice is None else set((notice.get("fields") or {}).keys())
 
 
-def _directory(workspace: Workspace) -> Path:
+def guides_directory(workspace: Workspace) -> Path:
     return workspace.path / GUIDES_DIR
 
 
@@ -48,7 +48,7 @@ def _path(workspace: Workspace, code: str) -> Path | None:
     """Where `code`'s tour is kept, or None for a code that is not one: nothing traverses."""
     if notice_fields(code) is None or code != Path(code).name:
         return None
-    return _directory(workspace) / f"{code}.yaml"
+    return guides_directory(workspace) / f"{code}.yaml"
 
 
 def _entry(code: str, path: Path) -> dict[str, Any] | None:
@@ -63,7 +63,7 @@ def _entry(code: str, path: Path) -> dict[str, Any] | None:
 
 def list_saved(workspace: Workspace) -> list[dict[str, Any]]:
     """Every tour saved in the workdir, by notice code."""
-    directory = _directory(workspace)
+    directory = guides_directory(workspace)
     found = []
     for path in sorted(directory.glob("*.yaml")) if directory.is_dir() else []:
         if notice_fields(path.stem) is None:

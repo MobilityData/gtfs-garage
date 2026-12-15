@@ -52,3 +52,38 @@ export function parseHandedOver(given: HandOver): ValidationReport | null {
   }
   return parsed.get(given) ?? null;
 }
+
+const RETURN_KEY = "gtfs-garage:studio-return";
+
+/**
+ * Note the viewer's address before the studio opens, so "Close studio" can go
+ * back to it when the studio replaced the viewer rather than opening a tab.
+ * Per tab, so another window's viewer never decides where this one returns.
+ */
+function rememberStudioReturn(): void {
+  try {
+    sessionStorage.setItem(RETURN_KEY, window.location.pathname + window.location.search + window.location.hash);
+  } catch {
+    // Storage blocked: closing the studio goes to the viewer's start.
+  }
+}
+
+/** Where "Close studio" goes: the viewer it was opened from, else the viewer's start. */
+export function studioReturn(): string {
+  let back: string | null = null;
+  try {
+    back = sessionStorage.getItem(RETURN_KEY);
+  } catch {
+    back = null;
+  }
+  // Only a path on this server, and never the studio itself.
+  if (!back || !back.startsWith("/") || back.startsWith("//") || /^\/studio(\/|\?|#|$)/.test(back)) return "/";
+  return back;
+}
+
+/** Open the studio at `path` the host's way, or in a tab of its own. */
+export function openStudioAt(path: string, open?: (path: string) => void): void {
+  rememberStudioReturn();
+  if (open) open(path);
+  else window.open(path, "gtfs-garage-studio");
+}
