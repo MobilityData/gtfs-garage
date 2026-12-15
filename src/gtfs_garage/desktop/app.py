@@ -323,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
                     MenuSeparator(),
                     MenuAction(f"About {TITLE}", show_about),
                 ],
-            )
+            ),
         ]
 
     # Windows loads a window icon only from an .ico and crashes on a PNG; given
