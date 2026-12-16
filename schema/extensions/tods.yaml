@@ -1,0 +1,229 @@
+# The Transit Operational Data Standard, v2.1.0, described in LinkML.
+#
+# Taken from the specification's reference page:
+# https://github.com/MobilityData/transit-operational-data-standard/blob/main/docs/en/spec/index.md
+#
+# Not the source of truth for TODS. Where the two disagree, the specification is
+# right.
+#
+# Supplement files carry the fields of the GTFS file they modify, every one of
+# them optional but its primary key, plus TODS's own `TODS_` fields. They are
+# declared with `ext_supplements`, and the generator copies the GTFS fields in,
+# so they follow GTFS without being restated here.
+id: https://github.com/MobilityData/gtfs-garage/schema/extensions/tods
+name: tods
+title: Transit Operational Data Standard
+description: >-
+  Operational data that GTFS does not cover: deadheads and other non-public
+  trips, crew runs, employee assignments and vehicle assignments. Usually kept
+  private by the agency.
+version: 2.1.0
+license: Apache-2.0
+see_also:
+  - https://tods-transit.org/spec/
+default_range: TEXT
+prefixes:
+  linkml: https://w3id.org/linkml/
+  tods: https://github.com/MobilityData/gtfs-garage/schema/extensions/tods/
+default_prefix: tods
+imports:
+  - linkml:types
+  - ../gtfs
+annotations:
+  ext_short_name: TODS
+  ext_owner: MobilityData
+  ext_published: "2025-04-16"
+  ext_reliability: governed_standard
+
+enums:
+  MidTrip:
+    permissible_values:
+      '0':
+        title: Not associated with a trip, or not stated
+      '1':
+        title: Mid-trip
+      '2':
+        title: Not mid-trip
+  TodsDelete:
+    permissible_values:
+      '1':
+        title: Delete the matching GTFS row
+
+classes:
+  run_events:
+    description: Every trip and other scheduled activity a member of personnel performs during a run.
+    see_also:
+      - https://tods-transit.org/spec/#run_eventstxt
+    attributes:
+      service_id:
+        range: calendar
+        required: true
+      run_id:
+        range: ID
+        required: true
+      event_sequence:
+        range: INTEGER
+        required: true
+      piece_id:
+        range: ID
+      block_id:
+        range: ID
+        annotations:
+          gtfs_references: trips.block_id
+      job_type:
+        range: TEXT
+      event_type:
+        range: TEXT
+        required: true
+      trip_id:
+        range: trips
+      start_location:
+        range: stops
+        required: true
+      start_time:
+        range: TIME
+        required: true
+      start_mid_trip:
+        range: MidTrip
+        ifabsent: string(0)
+      end_location:
+        range: stops
+        required: true
+      end_time:
+        range: TIME
+        required: true
+      end_mid_trip:
+        range: MidTrip
+        ifabsent: string(0)
+    unique_keys:
+      primary_key:
+        unique_key_slots: [service_id, run_id, event_sequence]
+
+  employee_run_dates:
+    description: Which employees are scheduled to which runs on which dates.
+    see_also:
+      - https://tods-transit.org/spec/#employee_run_datestxt
+    attributes:
+      date:
+        range: DATE
+        required: true
+      service_id:
+        range: ID
+        required: true
+        annotations:
+          gtfs_references: run_events.service_id
+      run_id:
+        range: ID
+        required: true
+        annotations:
+          gtfs_references: run_events.run_id
+      employee_id:
+        range: ID
+        required: true
+    unique_keys:
+      primary_key:
+        unique_key_slots: [date, service_id, run_id, employee_id]
+
+  vehicles:
+    description: Fleet vehicles, referenced from vehicle_assignments.txt.
+    see_also:
+      - https://tods-transit.org/spec/#vehiclestxt
+    attributes:
+      vehicle_id:
+        range: ID
+        identifier: true
+        required: true
+      vehicle_label:
+        range: TEXT
+      license_plate:
+        range: TEXT
+    annotations:
+      # GTFS feeds use vehicles.txt for unrelated fleet descriptions that also
+      # have vehicle_id and license_plate, so the file alone says nothing.
+      ext_needs_companion: run_events employee_run_dates vehicle_assignments
+
+  vehicle_assignments:
+    description: Vehicles assigned to blocks on given dates.
+    see_also:
+      - https://tods-transit.org/spec/#vehicle_assignmentstxt
+    attributes:
+      date:
+        range: DATE
+        required: true
+      service_id:
+        range: calendar
+      block_id:
+        range: ID
+        required: true
+        annotations:
+          gtfs_references: trips.block_id
+      vehicle_id:
+        range: vehicles
+        required: true
+    unique_keys:
+      primary_key:
+        unique_key_slots: [date, block_id, service_id]
+
+  trips_supplement:
+    description: Adds, modifies and deletes rows of trips.txt, for deadheads and other non-public trips.
+    see_also:
+      - https://tods-transit.org/spec/#supplement-files
+    annotations:
+      ext_supplements: trips
+    attributes:
+      TODS_delete:
+        range: TodsDelete
+      TODS_trip_type:
+        range: TEXT
+
+  stops_supplement:
+    description: Adds, modifies and deletes rows of stops.txt, for internal locations and waypoints.
+    see_also:
+      - https://tods-transit.org/spec/#supplement-files
+    annotations:
+      ext_supplements: stops
+    attributes:
+      TODS_delete:
+        range: TodsDelete
+      TODS_location_type:
+        range: TEXT
+
+  stop_times_supplement:
+    description: Adds, modifies and deletes rows of stop_times.txt, including those of non-public trips.
+    see_also:
+      - https://tods-transit.org/spec/#supplement-files
+    annotations:
+      ext_supplements: stop_times
+    attributes:
+      TODS_delete:
+        range: TodsDelete
+
+  routes_supplement:
+    description: Adds, modifies and deletes rows of routes.txt, for internal route identifiers.
+    see_also:
+      - https://tods-transit.org/spec/#supplement-files
+    annotations:
+      ext_supplements: routes
+    attributes:
+      TODS_delete:
+        range: TodsDelete
+
+  calendar_supplement:
+    description: Adds, modifies and deletes rows of calendar.txt, for service ids used only by crew or deadheads.
+    see_also:
+      - https://tods-transit.org/spec/#supplement-files
+    annotations:
+      ext_supplements: calendar
+    attributes:
+      TODS_delete:
+        range: TodsDelete
+
+  calendar_dates_supplement:
+    description: Adds, modifies and deletes rows of calendar_dates.txt.
+    see_also:
+      - https://tods-transit.org/spec/#supplement-files
+    annotations:
+      ext_supplements: calendar_dates
+    attributes:
+      TODS_delete:
+        range: TodsDelete

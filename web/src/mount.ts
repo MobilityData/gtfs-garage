@@ -1037,6 +1037,7 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
     // a host can hand the viewer a different one when it reloads.
     state.screens = availableScreens(enabledScreens(options.screens ?? defaultScreens, Boolean(quality), editTours), source);
     state.missing = data.missing ?? [];
+    state.extensions = data.extensions ?? [];
     state.mapDataLoaded = false;
     state.routeShapes.clear();
 

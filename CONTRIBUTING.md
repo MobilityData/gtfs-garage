@@ -64,6 +64,10 @@ secrets it shares with gtfs-validator; pull request builds are unsigned.
 - New GTFS facts belong in `schema/gtfs.yaml`, not in Python, so the frontend
   sees them too. Edit the YAML, run `scripts/build-schema-json.sh`, and commit
   both; `scripts/check-schema.sh` (needs `'.[schema]'`) checks they agree.
+- A GTFS extension is one LinkML file in `schema/extensions/`, importing
+  `gtfs.yaml`, with where it is documented and how far to trust that. The same
+  script builds `extensions.json` from it. Detection runs in both
+  `core/.../extensions.py` and `web/src/extensions.ts`; change them together.
 
 ## Releasing
 

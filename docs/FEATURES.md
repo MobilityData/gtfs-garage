@@ -24,6 +24,11 @@
   links back to the rows that use it.
 - **Filters without SQL.** Column, operator, value. Enumerated columns offer the
   values present, with counts.
+- **Extensions.** Files that are not GTFS's are grouped by the extension that
+  defines them, with a link to its documentation, or listed as other files. A
+  file is matched on its name and its columns, since the same name means
+  different things in different feeds, and a matched file gets the same links
+  and picklists as a GTFS file. Supported: TODS.
 
 ## Map
 

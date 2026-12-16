@@ -11,16 +11,13 @@ import time
 from typing import Any
 
 from gtfs_garage_core.conditions import evaluate
+from gtfs_garage_core.extensions import detect, effective_fields
 from gtfs_garage_core.feed import GtfsFeed
 from gtfs_garage_core.filters import build_where
 from gtfs_garage_core.lines import LINE_COLUMN
 from gtfs_garage_core.schema import (
     ENUM_LIKE_COLUMNS,
     FILE_PRESENCE,
-    FOREIGN_KEYS,
-    PRIMARY_ID_COLUMNS,
-    field_info,
-    related_tables,
     value_shape,
 )
 
@@ -46,6 +43,10 @@ def table_summaries(feed: GtfsFeed) -> list[dict[str, Any]]:
     A link is only offered when its target exists in *this* feed - GTFS files
     are largely optional, so e.g. routes -> fare_rules is a dead end in a feed
     with no fare_rules.txt.
+
+    A file that is not GTFS's carries the extensions it may be from, and is
+    described by the one applied, if any: its links, codes and types are that
+    extension's, and links into it from GTFS's files are offered the same way.
     """
 
     def resolves(target_table: str, target_column: str) -> bool:
@@ -80,25 +81,52 @@ def table_summaries(feed: GtfsFeed) -> list[dict[str, Any]]:
             return None
         return {"condition": described["condition"], "outcome": answer}
 
+    detected = detect(feed.tables)
+    described_by = effective_fields(feed.tables, detected)
+
+    # table -> its single id column, and (table, column) -> what it points at,
+    # over the files this feed has as they are described here.
+    primary_columns = {
+        table: next((column for column, field in fields.items() if field.get("primaryKey")), None)
+        for table, fields in described_by.items()
+    }
+    references = {
+        (table, column): (field["references"]["table"], field["references"]["field"])
+        for table, fields in described_by.items()
+        for column, field in fields.items()
+        if "references" in field
+    }
+
+    def related_to(table: str, column: str) -> list[dict[str, str]]:
+        return [
+            {"table": source, "column": source_column}
+            for (source, source_column), target in references.items()
+            if target == (table, column)
+            and (source, source_column) != (table, column)
+            and resolves(source, source_column)
+        ]
+
     summaries = []
     for table, columns in feed.tables.items():
-        fk_map = FOREIGN_KEYS.get(table, {})
-        primary_column = PRIMARY_ID_COLUMNS.get(table)
+        fields = described_by.get(table, {})
+        found = detected.get(table)
+        # An extension's codes mark its own columns; GTFS's columns keep the
+        # by-name rule they have always had.
+        from_extension = bool(found and found["applied"])
+        primary_column = primary_columns.get(table)
 
         column_infos = []
         for column in columns:
-            fk_table, fk_column = fk_map.get(column, (None, None))
+            fk_table, fk_column = references.get((table, column), (None, None))
             if fk_table and not resolves(fk_table, fk_column):
                 fk_table, fk_column = None, None
 
-            related = []
-            if column == primary_column:
-                related = [{"table": t, "column": c} for t, c in related_tables(table) if resolves(t, c)]
+            related = related_to(table, column) if column == primary_column else []
 
             # The schema is already loaded; this is the same lookup as the
             # foreign key above, returning what the interface needs to render a
             # value rather than only to link it.
-            described = field_info(table, column)
+            described = fields.get(column, {})
             # Stated once per type in the document and flattened onto the column
             # here, as the enum's values are: the UI reads one record per column
             # rather than carrying a second lookup table.
@@ -109,7 +137,7 @@ def table_summaries(feed: GtfsFeed) -> list[dict[str, Any]]:
                     "name": column,
                     "fk_table": fk_table,
                     "fk_column": fk_column,
-                    "enum_like": column in ENUM_LIKE_COLUMNS,
+                    "enum_like": described.get("type") == "ENUM" if from_extension else column in ENUM_LIKE_COLUMNS,
                     "related": related,
                     "type": described.get("type"),
                     "values": described.get("values"),
@@ -138,6 +166,8 @@ def table_summaries(feed: GtfsFeed) -> list[dict[str, Any]]:
                 "columns": column_infos,
                 "forbidden": forbidden(table),
                 "lines": numbered.quality if (numbered := feed.lines.get(table)) else None,
+                "extensions": found["extensions"] if found else [],
+                "applied_extension": found["applied"] if found else None,
             }
         )
     return summaries

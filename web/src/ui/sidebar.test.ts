@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { tableInfo } from "../sources/fixtures";
-import type { MissingFile } from "../sources/types";
-import { describeForbidden, describeMissing } from "./sidebar";
+import type { Extension, MissingFile } from "../sources/types";
+import {
+  describeExtension,
+  describeExtensionMatch,
+  describeForbidden,
+  describeMissing,
+  groupFiles,
+} from "./sidebar";
 
 const missing = (overrides: Partial<MissingFile> = {}): MissingFile => ({
   name: "stop_times",
@@ -76,3 +82,110 @@ describe("describeForbidden", () => {
   });
 });
 
+
+const extension = (overrides: Partial<Extension> = {}): Extension => ({
+  id: "tods",
+  title: "Transit Operational Data Standard",
+  short_name: "TODS",
+  owner: "MobilityData",
+  version: "2.1.0",
+  published: "2025-04-16",
+  reliability: "governed_standard",
+  documentation: "https://tods-transit.org/spec/",
+  description: null,
+  tables: ["run_events"],
+  ...overrides,
+});
+
+/**
+ * A file's name does not say who defined it, so the sidebar does: GTFS's files,
+ * then each extension's under its own heading, then the files nobody known
+ * defines.
+ */
+describe("groupFiles", () => {
+  const gtfs = tableInfo({ name: "stops" });
+  const events = tableInfo({
+    name: "run_events",
+    extensions: [{ id: "tods", unknown_columns: [] }],
+    applied_extension: "tods",
+  });
+  const unknown = tableInfo({ name: "contracts", extensions: [], applied_extension: null });
+
+  it("files each table under its best match", () => {
+    const groups = groupFiles([gtfs, events, unknown], [extension()]);
+    expect(groups.map((group) => [group.kind, group.tables.map((t) => t.name)])).toEqual([
+      ["gtfs", ["stops"]],
+      ["extension", ["run_events"]],
+      ["other", ["contracts"]],
+    ]);
+  });
+
+  it("keeps a plain GTFS feed in one group, which the sidebar draws without headings", () => {
+    expect(groupFiles([gtfs], [])).toEqual([{ kind: "gtfs", tables: [gtfs] }]);
+  });
+
+  it("files a non-GTFS file as other when the source detects no extensions", () => {
+    const fromOlderSource = tableInfo({ name: "run_events" });
+    expect(groupFiles([gtfs, fromOlderSource], []).at(-1)).toEqual({ kind: "other", tables: [fromOlderSource] });
+  });
+
+  it("files a GTFS-named file under the extension that claimed it", () => {
+    const riders = tableInfo({
+      name: "rider_categories",
+      extensions: [{ id: "tods", unknown_columns: [] }],
+      applied_extension: "tods",
+    });
+    expect(groupFiles([riders], [extension()])[1]).toEqual({ kind: "extension", extension: extension(), tables: [riders] });
+  });
+});
+
+describe("describeExtensionMatch", () => {
+  const html = extension({ id: "gtfs-to-html", short_name: "GTFS-to-HTML" });
+
+  it("says nothing for a single full match", () => {
+    const events = tableInfo({ extensions: [{ id: "tods", unknown_columns: [] }], applied_extension: "tods" });
+    expect(describeExtensionMatch(events, [extension()])).toBe("");
+  });
+
+  it("names the columns the extension does not define", () => {
+    const withDepot = tableInfo({
+      extensions: [{ id: "tods", unknown_columns: ["depot"] }],
+      applied_extension: "tods",
+    });
+    expect(describeExtensionMatch(withDepot, [extension()])).toBe(
+      "Columns TODS does not define: depot.",
+    );
+  });
+
+  it("says when two extensions match equally well", () => {
+    const tied = tableInfo({
+      extensions: [
+        { id: "tods", unknown_columns: [] },
+        { id: "gtfs-to-html", unknown_columns: [] },
+      ],
+      applied_extension: null,
+    });
+    expect(describeExtensionMatch(tied, [extension(), html])).toBe(
+      "Matches TODS and GTFS-to-HTML equally well, so its columns are not described.",
+    );
+  });
+
+  it("names the other extensions a file also matches", () => {
+    const likely = tableInfo({
+      extensions: [
+        { id: "tods", unknown_columns: [] },
+        { id: "gtfs-to-html", unknown_columns: ["x"] },
+      ],
+      applied_extension: "tods",
+    });
+    expect(describeExtensionMatch(likely, [extension(), html])).toBe("Also matches GTFS-to-HTML.");
+  });
+});
+
+describe("describeExtension", () => {
+  it("says who publishes it, which version, and what kind of reference it is", () => {
+    expect(describeExtension(extension())).toBe(
+      "Transit Operational Data Standard (MobilityData, 2.1.0). A standard with a governance process.",
+    );
+  });
+});

@@ -1697,6 +1697,92 @@ components:
             `approximate` could not be, and can be off after a multi-line value,
             a blank line or a row the loader could not read. Null when the table
             is not read from lines at all, as with locations.geojson.
+        extensions:
+          type: array
+          description: >-
+            For a file that is not GTFS's, the extensions it may be from, best
+            match first: those defining a file of this name whose required
+            columns it has. Empty for a GTFS file, and for a file no known
+            extension defines. A source that does not detect extensions omits
+            it, and the viewer then groups no files by extension.
+          items:
+            $ref: "#/components/schemas/TableExtension"
+        applied_extension:
+          type: string
+          nullable: true
+          description: >-
+            The extension whose definition describes this file's columns - their
+            types, codes and links. Null when no extension matched, or when two
+            matched equally well and the columns are shown as plain text.
+          example: tods
+
+    TableExtension:
+      type: object
+      description: An extension a file may be from.
+      required: [id, unknown_columns]
+      properties:
+        id:
+          type: string
+          description: The extension, as `TablesResponse.extensions` describes it.
+          example: tods
+        unknown_columns:
+          type: array
+          description: The file's columns this extension does not define.
+          items:
+            type: string
+
+    Extension:
+      type: object
+      description: >-
+        A set of files some producers add to GTFS feeds, and where it is
+        documented. The files are matched on their name and columns, so the
+        same name can belong to more than one extension.
+      required: [id, title, short_name, reliability, tables]
+      properties:
+        id:
+          type: string
+          example: tods
+        title:
+          type: string
+          example: Transit Operational Data Standard
+        short_name:
+          type: string
+          example: TODS
+        owner:
+          type: string
+          nullable: true
+          description: Who publishes the documentation.
+          example: MobilityData
+        version:
+          type: string
+          nullable: true
+          description: The version or edition described, in the documentation's own terms.
+          example: 2.1.0
+        published:
+          type: string
+          nullable: true
+          description: When that version was published, as precisely as known (YYYY-MM-DD or YYYY-MM).
+          example: "2025-04-16"
+        reliability:
+          type: string
+          enum: [governed_standard, government_spec, tool_documentation, vendor_reference]
+          description: >-
+            What kind of reference the documentation is: a standard with a
+            governance process, a government specification, a tool's own
+            documentation, or a vendor's reference page.
+        documentation:
+          type: string
+          nullable: true
+          description: Where the extension is documented.
+          example: https://tods-transit.org/spec/
+        description:
+          type: string
+          nullable: true
+        tables:
+          type: array
+          description: This feed's files that may be from this extension.
+          items:
+            type: string
 
     FileMetrics:
       type: object
@@ -1882,6 +1968,14 @@ components:
           default: []
           items:
             $ref: "#/components/schemas/MissingFile"
+        extensions:
+          type: array
+          description: >-
+            The extensions some of this feed's files may be from. Empty for a
+            feed with only GTFS files; omitted by a source that does not detect
+            extensions.
+          items:
+            $ref: "#/components/schemas/Extension"
         # What the feed cost to open. A GTFS Garage server always sends this.
         # Optional because a source with no load to report omits it, and the
         # viewer then draws no load report rather than an empty one.

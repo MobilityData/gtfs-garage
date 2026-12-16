@@ -18,6 +18,7 @@ from gtfs_garage.quality import demos as demo_store
 from gtfs_garage.quality import saved_guides
 from gtfs_garage.quality.guides import GuideError
 from gtfs_garage_core import geojson as geojson_builders
+from gtfs_garage_core.extensions import detect, found_extensions
 from gtfs_garage_core.feed import GtfsFeed, GtfsLoadError
 from gtfs_garage_core.network import (
     UnknownDirectionError,
@@ -155,6 +156,7 @@ def _tables_payload(registry: FeedRegistry) -> dict[str, Any]:
             "source": served.source,
             "tables": table_summaries(served.feed),
             "missing": missing_files(served.feed),
+            "extensions": found_extensions(detect(served.feed.tables)),
             "metrics": _load_metrics(served.load),
         }
 
