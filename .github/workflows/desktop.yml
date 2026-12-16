@@ -7,9 +7,10 @@ name: Desktop app
 # request the files are kept for a week so reviewers can try them; release.yml
 # calls this to attach them to a release.
 #
-# The macOS app is signed and notarized only for a release, or a manual run
-# with "sign" ticked to try signing on a branch.
-# Pull request builds are unsigned.
+# The macOS app is signed and notarized for a release, a manual run with
+# "sign" ticked, and a pull request from a branch of this repository, so
+# reviewers can open it without working around Gatekeeper. A pull request from
+# a fork has no secrets and stays unsigned.
 on:
   pull_request:
     branches: [main]
@@ -52,6 +53,8 @@ jobs:
           - name: Linux x64
             runner: ubuntu-22.04
     runs-on: ${{ matrix.runner }}
+    env:
+      SIGN: ${{ inputs.sign || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
     defaults:
       run:
         shell: bash
@@ -81,7 +84,7 @@ jobs:
       # The Developer ID certificate and notarization login are organization
       # secrets shared with gtfs-validator.
       - name: Import the signing certificate
-        if: runner.os == 'macOS' && inputs.sign
+        if: runner.os == 'macOS' && env.SIGN == 'true'
         env:
           CERTIFICATE_P12: ${{ secrets.MACOS_DEVELOPER_ID_APPLICATION_CERTIFICATE_P12_BASE64 }}
           CERTIFICATE_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_APPLICATION_CERTIFICATE_PASSWORD }}
@@ -114,9 +117,9 @@ jobs:
 
       - name: Package and self-test
         env:
-          APPLE_ID: ${{ inputs.sign && secrets.MACOS_NOTARIZATION_USERNAME || '' }}
-          APPLE_TEAM_ID: ${{ inputs.sign && secrets.MACOS_NOTARIZATION_TEAM_ID || '' }}
-          APPLE_APP_PASSWORD: ${{ inputs.sign && secrets.MACOS_NOTARIZATION_PASSWORD || '' }}
+          APPLE_ID: ${{ env.SIGN == 'true' && secrets.MACOS_NOTARIZATION_USERNAME || '' }}
+          APPLE_TEAM_ID: ${{ env.SIGN == 'true' && secrets.MACOS_NOTARIZATION_TEAM_ID || '' }}
+          APPLE_APP_PASSWORD: ${{ env.SIGN == 'true' && secrets.MACOS_NOTARIZATION_PASSWORD || '' }}
         run: scripts/package-desktop.sh --ui-test
 
       - uses: actions/upload-artifact@v7
