@@ -6,6 +6,10 @@
 # Not the source of truth for TODS. Where the two disagree, the specification is
 # right.
 #
+# The source for TODS in this project: scripts/build-schema-json.sh builds it,
+# with GTFS's fields resolved in, into core/src/gtfs_garage_core/data/extensions.json,
+# which Python and the viewer read. Edit this file, not that one.
+#
 # Supplement files carry the fields of the GTFS file they modify, every one of
 # them optional but its primary key, plus TODS's own `TODS_` fields. They are
 # declared with `ext_supplements`, and the generator copies the GTFS fields in,

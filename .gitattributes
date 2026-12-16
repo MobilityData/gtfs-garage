@@ -1,0 +1,2 @@
+# Built by scripts/build-schema-json.sh from schema/extensions/*.yaml; collapsed in diffs.
+core/src/gtfs_garage_core/data/extensions.json linguist-generated=true

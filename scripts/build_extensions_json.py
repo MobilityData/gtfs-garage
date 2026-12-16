@@ -43,12 +43,13 @@ import yaml
 from build_schema_json import annotation, build, primary_key_slots
 
 COMMENT = (
-    "GTFS extensions: files that are not in GTFS, grouped by the extension that "
-    "defines them, with where each extension is documented. Fields use the shape of "
-    'gtfs-schema.json, whose "fieldTypes" they share. A file is taken for an '
-    "extension's when the feed's file has every column in its \"signature\". "
-    "GENERATED from schema/extensions/*.yaml by scripts/build_extensions_json.py - "
-    "edit those, not this."
+    "GENERATED - do not edit. Edit schema/extensions/*.yaml and run "
+    "scripts/build-schema-json.sh; scripts/check-schema.sh fails when this file is "
+    "out of date. GTFS extensions: files that are not in GTFS, grouped by the "
+    "extension that defines them, with where each extension is documented. Fields "
+    'use the shape of gtfs-schema.json, whose "fieldTypes" they share. A file is '
+    "taken for an extension's when the feed's file has every column in its "
+    '"signature".'
 )
 
 RELIABILITY = ("governed_standard", "government_spec", "tool_documentation", "vendor_reference")

@@ -17,11 +17,16 @@ on:
     paths:
       - "schema/**"
       - "docs/SCHEMA.md"
+      - "core/src/gtfs_garage_core/data/gtfs-schema.json"
+      - "core/src/gtfs_garage_core/data/extensions.json"
       - "scripts/build_schema_docs.py"
       - "scripts/build_schema_json.py"
+      - "scripts/build_extensions_json.py"
       - "scripts/build-schema-docs.sh"
       - "scripts/build-schema-json.sh"
+      - "scripts/check-schema.sh"
       - "scripts/_common.sh"
+      - ".github/workflows/schema-docs.yml"
   workflow_dispatch:
 
 env:
@@ -54,6 +59,21 @@ jobs:
             exit 1
           fi
           echo "docs/SCHEMA.md is current"
+
+  packaged:
+    name: The packaged schema documents match the schema
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: ${{ env.python_version }}
+
+      # gtfs-schema.json and extensions.json are what Python and the viewer
+      # read; this validates the LinkML and fails when either is out of date.
+      - name: Validate and compare
+        run: scripts/check-schema.sh
 
   publish:
     name: Publish the browsable site
