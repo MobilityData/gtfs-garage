@@ -44,7 +44,7 @@ export type { ThemeMode, ThemeTokens, ViewerTheme } from "./theme";
 export type { NetworkColors, NetworkTiles } from "./map/network";
 
 /** How often the viewer asks whether the server has built the open feed's tiles. */
-const MAP_STATUS_POLL_MS = 2000;
+const MAP_STATUS_POLL_MS = 1000;
 
 /**
  * What a focus actually put on the map.
@@ -348,6 +348,11 @@ export interface MapHandle {
    * after.
    */
   useTiles?(tiles: NetworkTiles | null): Promise<void>;
+  /**
+   * While `note` is set, draw nothing and show it: the tiles are on their way.
+   * Null draws again from whatever the map has, tiles or the source.
+   */
+  waitForTiles?(note: string | null): void;
   highlight(collection: FeatureCollection, options?: { point?: boolean }): Promise<void>;
   /**
    * Draw only these routes, or null for the whole network.
@@ -1073,19 +1078,26 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
     const tilesOf = (status: MapStatus | null): NetworkTiles | null =>
       status?.state === "ready" && status.routes && status.stops ? { routes: status.routes, stops: status.stops } : null;
 
+    const started = performance.now();
+    const waiting = (): string =>
+      `Building the map tiles for this feed… ${Math.round((performance.now() - started) / 1000)} s`;
     let status = await source.mapStatus().catch(() => null);
     if (!current()) return;
+    map.waitForTiles?.(status?.state === "building" ? waiting() : null);
     await map.useTiles(tilesOf(status));
     if (!current()) return;
     await map.refresh();
+    if (status?.state !== "building") return;
     while (status?.state === "building") {
       await new Promise((resolve) => window.setTimeout(resolve, MAP_STATUS_POLL_MS));
       if (!current()) return;
+      map.waitForTiles?.(waiting());
       status = await source.mapStatus().catch(() => null);
     }
-    const tiles = tilesOf(status);
-    if (!tiles || !current()) return;
-    await map.useTiles(tiles);
+    if (!current()) return;
+    // Ready, or not coming: either way the map draws again, from tiles or the source.
+    map.waitForTiles?.(null);
+    await map.useTiles(tilesOf(status));
     if (!current()) return;
     await map.refresh();
   };

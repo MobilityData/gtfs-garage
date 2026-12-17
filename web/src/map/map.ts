@@ -883,6 +883,17 @@ export class MapController {
 
   private framedTiles = false;
 
+  /** Set while the host is having tiles built: nothing is drawn until they come. */
+  private tilesPending: string | null = null;
+
+  /** See `MapHandle.waitForTiles`. */
+  waitForTiles(note: string | null): void {
+    this.tilesPending = note;
+    if (note === null) return;
+    this.drawing?.abort();
+    this.showProgress(note);
+  }
+
   /** Names the layers the server had to reduce, once everything is drawn. */
   private simplificationNote(): string {
     const reduced = [...this.simplifiedLayers.keys()].map((kind) => LAYER_NOUNS[kind]);
@@ -920,6 +931,13 @@ export class MapController {
     this.stopFeatures = { type: "FeatureCollection", features: [] };
 
     for (const id of SOURCE_IDS) await this.setSourceData(id, EMPTY_FEATURE_COLLECTION);
+    // Streaming a national feed's every stop would take longer than the tiles,
+    // and compete with their build. Left unloaded, so the tiles draw it.
+    if (this.tilesPending !== null) {
+      if (this.drawing === controller) this.drawing = null;
+      this.showProgress(this.tilesPending);
+      return;
+    }
 
     try {
       // Routes and stops come from the tiles, and the unrouted shapes are not
