@@ -22,6 +22,7 @@ Leave it out to choose one in the browser: drop a zip, or give a path or URL.
 | `--quality` | Show the Quality screen, which can validate the open feed. See [QUALITY.md](QUALITY.md). |
 | `--tour-studio` | Show the Tour Studio, for writing Quality tours. Implies `--quality`. |
 | `--export DIR` | Convert the feed to Parquet in `DIR` and exit. |
+| `--map` / `--no-map` | With `--export`, build the map tiles into `DIR/map` (default when tippecanoe is installed), or skip them. |
 | `--version` | Print the version. |
 
 Environment variables set the same things: `GTFS_GARAGE_BASEMAP`,

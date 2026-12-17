@@ -27,6 +27,7 @@ import uvicorn
 
 from gtfs_garage import __version__
 from gtfs_garage_core.feed import GtfsFeed, GtfsLoadError
+from gtfs_garage_core.tiles import MAP_DIR, MapBuildError, MapUnavailable, find_tippecanoe, record_map
 from gtfs_garage_core.workspace import DEFAULT_KEEP as DEFAULT_WORKDIR_KEEP
 from gtfs_garage_core.workspace import Workspace
 from gtfs_garage.server.app import (
@@ -145,11 +146,24 @@ def build_parser() -> argparse.ArgumentParser:
             "reads over range requests"
         ),
     )
+    map_group = parser.add_mutually_exclusive_group()
+    map_group.add_argument(
+        "--map",
+        dest="map",
+        action="store_true",
+        default=None,
+        help=(
+            "with --export, also build the map tiles (routes.pmtiles, stops.pmtiles) "
+            "into DIR/map, and fail if tippecanoe is missing. By default they are "
+            "built when tippecanoe is installed"
+        ),
+    )
+    map_group.add_argument("--no-map", dest="map", action="store_false", help="with --export, skip the map tiles")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
 
 
-def _export(feed_path: str | None, destination: str, workdir: str | None = None) -> int:
+def _export(feed_path: str | None, destination: str, workdir: str | None = None, map_tiles: bool | None = None) -> int:
     """Write the feed out as Parquet, the artifact a browser can query."""
     if not feed_path:
         print("error: --export needs a feed to convert", file=sys.stderr)
@@ -168,8 +182,18 @@ def _export(feed_path: str | None, destination: str, workdir: str | None = None)
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
+    wanted = map_tiles is not False and (map_tiles or find_tippecanoe() is not None)
+    tiles = None
     try:
         written = feed.export_parquet(Path(destination))
+        if wanted:
+            try:
+                # Forced: DIR may hold an earlier export of another feed.
+                tiles = feed.build_map(Path(destination) / MAP_DIR, force=True)
+            except (MapUnavailable, MapBuildError) as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 1
+            record_map(Path(destination), tiles, MAP_DIR)
     finally:
         feed.close()
         workspace.close()
@@ -177,6 +201,12 @@ def _export(feed_path: str | None, destination: str, workdir: str | None = None)
     total = sum(f.stat().st_size for f in written)
     tables = [f for f in written if f.suffix == ".parquet"]
     print(f"wrote {len(tables)} tables and a manifest to {destination} ({total / 1_000_000:.1f} MB)")
+    if tiles:
+        print(
+            f"built the map in {tiles.seconds:.1f} s: {tiles.route_features} route lines, {tiles.stop_features} stops"
+        )
+    elif map_tiles is None:
+        print("no map tiles: install tippecanoe (pip install tippecanoe) to build them, or pass --no-map")
     return 0
 
 
@@ -184,7 +214,11 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     if args.export:
-        return _export(args.feed, args.export, args.workdir)
+        return _export(args.feed, args.export, args.workdir, args.map)
+
+    if args.map is not None:
+        print("error: --map and --no-map go with --export", file=sys.stderr)
+        return 1
 
     if args.feed and args.reopen:
         print("error: give a feed or --reopen, not both", file=sys.stderr)

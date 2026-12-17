@@ -372,6 +372,67 @@ paths:
               schema:
                 $ref: "#/components/schemas/LoadProgress"
 
+  /api/map:
+    get:
+      summary: The open feed's map tiles
+      description: >-
+        Whether the server has built the open feed's map tiles, and where to read
+        them. The server builds them after a feed opens, in the background, with
+        tippecanoe; the viewer polls this while `state` is `building` and draws
+        the routes and stops from the tiles once they are `ready`. Any other
+        state means the viewer builds the map itself, as it does without tiles.
+      operationId: getMap
+      tags: [feed]
+      responses:
+        "200":
+          description: The tiles' state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MapStatus"
+        "409":
+          $ref: "#/components/responses/NoFeedLoaded"
+
+  /api/map/{slot_id}/{file}:
+    get:
+      summary: One of a feed's map files
+      description: >-
+        `routes.pmtiles`, `stops.pmtiles` or `routes.json`, as the Mobility
+        Database publishes them. Byte ranges are honoured, which is how a map
+        reads PMTiles. Named by the feed's workdir slot, so a feed opened later
+        never answers for an earlier one's tiles.
+      operationId: getMapFile
+      tags: [feed]
+      parameters:
+        - name: slot_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: file
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [routes.pmtiles, stops.pmtiles, routes.json]
+      responses:
+        "200":
+          description: The whole file.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: The range asked for.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: No such slot, or no such file in it.
+
   /api/load:
     post:
       summary: Open a feed
@@ -1828,6 +1889,31 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/FileMetrics"
+
+    MapStatus:
+      type: object
+      description: Whether the open feed's map tiles exist, and where.
+      required: [state, routes, stops, detail]
+      properties:
+        state:
+          type: string
+          enum: [building, ready, unavailable, failed]
+          description: >-
+            `building` while the server works on them; `ready` once both files
+            exist; `unavailable` when this server cannot build tiles (no
+            tippecanoe) or the feed has no routes to draw;
+            `failed` when the build did not finish.
+        routes:
+          type: string
+          nullable: true
+          description: Path of `routes.pmtiles` on this server, when `ready`.
+        stops:
+          type: string
+          nullable: true
+          description: Path of `stops.pmtiles` on this server, when `ready`.
+        detail:
+          type: string
+          description: Why the tiles are `unavailable` or `failed`; empty otherwise.
 
     LoadProgress:
       type: object

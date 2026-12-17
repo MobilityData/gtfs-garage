@@ -40,6 +40,7 @@ export type GeoFeature = Schemas["Feature"];
 export type FeatureCollection = Schemas["FeatureCollection"];
 export type DatasetManifest = Schemas["DatasetManifest"];
 export type Workspace = Schemas["WorkspaceResponse"];
+export type MapStatus = Schemas["MapStatus"];
 export type Overview = Schemas["OverviewResponse"];
 export type OverviewAgency = Schemas["OverviewAgency"];
 export type OverviewMode = Schemas["OverviewMode"];
@@ -134,6 +135,11 @@ export interface ViewerSource extends GtfsSource {
    * contract keeps every view it had and simply does not offer this one.
    */
   timetable?(routeId: string, serviceDate: string, directionId?: string | null): Promise<Timetable>;
+  /**
+   * The open feed's map tiles, where its backend builds them: the local
+   * application does, after a feed opens. Paths in the answer are absolute URLs.
+   */
+  mapStatus?(): Promise<MapStatus>;
   workspace?(): Promise<Workspace>;
   /** Serve a feed the workdir already holds, without fetching it again. */
   reloadFeed?(id: string): Promise<TablesResponse>;
