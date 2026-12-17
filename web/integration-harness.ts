@@ -23,6 +23,10 @@ import { ParquetSource } from "./src/sources/parquet";
 const parameters = new URLSearchParams(location.search);
 const mode = parameters.get("mode") ?? "embedded";
 const dataset = parameters.get("dataset") ?? "/dataset";
+// A folder holding a catalog dataset's routes.pmtiles and stops.pmtiles, as
+// the Mobility Database publishes them: the map draws the network from them.
+const tiles = parameters.get("tiles");
+const pmtiles = tiles ? { routes: `${tiles}/routes.pmtiles`, stops: `${tiles}/stops.pmtiles` } : undefined;
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing #root");
@@ -39,6 +43,9 @@ const configurations: Record<string, () => ViewerOptions> = {
   static: () => ({
     source: new ParquetSource({ baseUrl: dataset, name: "dataset" }),
     map: mapPart,
+    pmtiles,
+    basemap: parameters.get("basemap") ?? undefined,
+    theme: { mode: (parameters.get("theme") as "light" | "dark" | "auto" | null) ?? "light" },
     history: browserHistory(),
   }),
 

@@ -6,24 +6,18 @@ import type { FeatureCollection, GeoJsonKind, ViewerSource } from "../sources/ty
 import type { AppState } from "../state";
 import { resolveBasemap } from "./basemap";
 import { bboxOf } from "./geo";
+import { buildStyle, EMPTY_FEATURE_COLLECTION, PALE_ROUTE_COLOR, routeLineColor, SOURCE_IDS, type SourceId } from "./layers";
 import {
-  buildStyle,
-  EMPTY_FEATURE_COLLECTION,
-  PALE_ROUTE_COLOR,
-  ROUTE_CASING_WIDTH,
-  ROUTE_CASING_WIDTH_FOCUSED,
-  ROUTE_OPACITY,
-  ROUTE_OPACITY_FOCUSED,
-  ROUTE_WIDTH,
-  ROUTE_WIDTH_FOCUSED,
-  routeLineColor,
-  SOURCE_IDS,
-  STOP_OPACITY,
-  STOP_OPACITY_FOCUSED,
-  STOP_RADIUS,
-  STOP_RADIUS_FOCUSED,
-  type SourceId,
-} from "./layers";
+  DEFAULT_NETWORK_COLORS,
+  NETWORK_LAYER_IDS,
+  stopColor,
+  networkFilters,
+  routeOpacity,
+  ROUTES_SOURCE_LAYER,
+  type NetworkColors,
+  type NetworkTiles,
+} from "./network";
+import { HoverPanel, routePopup, stopPopup } from "./popups";
 import { borrowMapRoom, returnMapRoom } from "../ui/map-room";
 import { positionAt, schedule } from "./motion";
 import { createRedrawSchedule } from "./redraw";
@@ -34,6 +28,11 @@ const MAP_VISIBLE_KEY = "gtfs-garage.map-visible";
 
 /** Drawn in this order: the coloured routes first, so something useful appears
  * within a second even on a feed whose shapes take half a minute. */
+/** How many routes, and shapes, a tile-mode focus is framed on at most. */
+const FRAME_ROUTE_LIMIT = 50;
+/** Trip rows read to find those routes' shapes. */
+const FRAME_TRIP_ROWS = 2000;
+
 const LAYER_ORDER: GeoJsonKind[] = ["routes", "locations", "stops", "shapes"];
 
 const LAYER_NOUNS: Record<GeoJsonKind, string> = {
@@ -66,12 +65,25 @@ export class MapController {
     state: AppState,
     source: ViewerSource,
     basemap?: string | null,
+    options: MapOptions = {},
   ): Promise<MapController> {
+    const tiles = options.pmtiles ?? null;
+    const spec = resolveBasemap(basemap);
+    // Every basemap preset is light, which the defaults are for. With none, the
+    // network sits on the viewer's own background, dark in the dark theme.
+    const backdrop = spec.kind === "none" ? themeBackground(dom.el("map")) : null;
+    const colors = {
+      ...DEFAULT_NETWORK_COLORS,
+      ...(backdrop ? { basemap: backdrop, paper: backdrop } : {}),
+      ...options.colors,
+    };
     const [maplibregl, style] = await Promise.all([
       import("maplibre-gl").then((module) => module.default),
-      buildStyle(resolveBasemap(basemap)),
+      buildStyle(spec, { tiles, colors }),
     ]);
-    return new MapController(maplibregl, dom, state, source, style);
+    // Fetched like MapLibre, and only for a host that has tiles to read.
+    if (tiles) await registerPmtiles(maplibregl);
+    return new MapController(maplibregl, dom, state, source, style, tiles, colors);
   }
 
   /** Cancels an in-flight refresh when a new feed arrives mid-draw. */
@@ -81,6 +93,17 @@ export class MapController {
 
   /** Layers the server thinned to fit, and by how much. */
   private readonly simplifiedLayers = new Map<GeoJsonKind, number>();
+
+  private readonly hoverPanel: HoverPanel;
+  /** Routes and stops under the pointer. */
+  private hoverIds: string[] = [];
+  /** The route or stop whose popup is open. */
+  private clicked: { routeId?: string; stopId?: string } = {};
+  private popup: MapLibre.Popup | null = null;
+  /** Route colours seen so far, for colouring the stops of highlighted routes. */
+  private readonly routeColors = new Map<string, string>();
+  private selectionQueued = false;
+  private muteQueued = false;
 
   /**
    * The route features as drawn, kept for framing a focus.
@@ -122,6 +145,8 @@ export class MapController {
     private readonly state: AppState,
     private readonly source: ViewerSource,
     style: Record<string, unknown>,
+    private readonly tiles: NetworkTiles | null,
+    private readonly colors: NetworkColors,
   ) {
     this.map = new maplibregl.Map({
       // The element itself, not an id: the viewer builds its own markup and
@@ -138,17 +163,12 @@ export class MapController {
     this.map.addControl(new this.maplibregl.NavigationControl(), "top-right");
     this.map.addControl(new this.maplibregl.ScaleControl());
 
-    this.map.on("click", "stops", (event: any) => {
-      const properties = event.features[0].properties;
-      new this.maplibregl.Popup()
-        .setLngLat(event.lngLat)
-        .setHTML(`<strong>${properties.stop_name ?? ""}</strong><br>${properties.stop_id}`)
-        .addTo(this.map);
-    });
-    for (const layer of ["stops", "routes"]) {
-      this.map.on("mouseenter", layer, () => (this.map.getCanvas().style.cursor = "pointer"));
-      this.map.on("mouseleave", layer, () => (this.map.getCanvas().style.cursor = ""));
-    }
+    this.hoverPanel = new HoverPanel(dom.el("map"));
+    // As on the feed page: what is under the pointer is listed and picked out,
+    // and a click opens the route's or stop's details.
+    this.map.on("mousemove", (event: any) => this.hover(event.point));
+    this.map.on("mouseout", () => this.hover(null));
+    this.map.on("click", (event: any) => this.click(event));
 
     // Resolves once the style object exists, which does not require a paint.
     this.ready = new Promise((resolve) => {
@@ -217,6 +237,8 @@ export class MapController {
 
   private async setSourceData(id: SourceId, data: unknown): Promise<void> {
     await this.ready;
+    // Routes and stops are tiles when the host passed them: nothing to set.
+    if (this.tiles && (id === "routes" || id === "stops")) return;
     this.map.getSource(id).setData(data);
   }
 
@@ -276,23 +298,34 @@ export class MapController {
    * would otherwise be wiped by the draw it was waiting for.
    */
   private async applyFocus(): Promise<FocusResult> {
+    // A popup belongs to the screen it was opened on.
+    this.popup?.remove();
+    this.popup = null;
+    this.clicked = {};
     const focus = this.focus;
+    const routeIds = focus?.routeIds ?? [];
+    const stopIds = focus?.stopIds ?? [];
 
-    const wantedRoutes = new Set(focus?.routeIds ?? []);
-    const focusedRoutes = focus
-      ? this.routeFeatures.features.filter((feature) =>
+    // With tiles, the network is not held here, so what a focus draws is what
+    // it names; from GeoJSON it is counted against what was drawn.
+    const wantedRoutes = new Set(routeIds);
+    const focusedRoutes = this.tiles
+      ? this.renderedRoutes(routeIds)
+      : this.routeFeatures.features.filter((feature) =>
           wantedRoutes.has((feature.properties as { route_id?: string }).route_id ?? ""),
-        )
-      : [];
+        );
+    this.rememberColors(focusedRoutes.map((feature) => feature.properties ?? {}));
+    // A route outside the loaded tiles has no feature to take its colour from.
+    if (this.tiles && routeIds.length === 1 && !focusedRoutes.length) {
+      const route = await this.routeRow(routeIds[0]);
+      if (route) focusedRoutes.push({ type: "Feature", geometry: null as never, properties: route });
+    }
     const ownLines = focus?.extra?.features.length ?? 0;
-    const lines = ownLines + focusedRoutes.length;
+    const lines = ownLines + (this.tiles ? routeIds.length : focusedRoutes.length);
 
-    // The highlight carries the focused route's own geometry and is set
-    // whether or not the rest is hidden - that is what keeps the route picked
-    // out when someone asks to see it in context rather than alone. Drawn in
-    // the route's colour when there is one route to take it from.
-    // A route too pale to see is drawn grey, as the routes layer draws it, so
-    // it looks the same picked out as it does in the network.
+    // The highlight carries the focused route's own geometry, in the route's
+    // colour when there is one route to take it from. A route too pale to see
+    // is drawn grey.
     const color =
       focusedRoutes.length === 1
         ? (routeLineColor((focusedRoutes[0].properties as { route_color?: string }).route_color) ??
@@ -314,65 +347,151 @@ export class MapController {
         : extra,
     );
 
-    // Stops are filtered the way routes are, by an id the features already
-    // carry - no fetch, and no limit on how many a route may have.
-    const wantedStops = new Set(focus?.stopIds ?? []);
-    const points = wantedStops.size
-      ? this.stopFeatures.features.filter((feature) =>
-          wantedStops.has((feature.properties as { stop_id?: string }).stop_id ?? ""),
-        ).length
-      : 0;
+    const wantedStops = new Set(stopIds);
+    const points = !wantedStops.size
+      ? 0
+      : this.tiles
+        ? wantedStops.size
+        : this.stopFeatures.features.filter((feature) =>
+            wantedStops.has((feature.properties as { stop_id?: string }).stop_id ?? ""),
+          ).length;
 
-    // Isolating means hiding everything else - but only when the focus has
-    // something of its own to put there. A route whose trips name no shape and
-    // whose stops are unplaceable has nothing to draw, and an empty map tells a
-    // reader less than the network they can at least orient by.
-    const isolating = Boolean(focus?.isolate) && lines + points > 0;
-
-    // When the focus brings the route's own shapes, its one representative line
-    // in the `routes` layer is hidden: that line may be a short working or one
-    // branch, and drawn alongside a trip it shows a stretch the trip never runs.
-    const focused = ["in", ["get", "route_id"], ["literal", focus?.routeIds ?? []]];
-    const routeFilter = isolating
-      ? ownLines
-        ? null
-        : focused
-      : ownLines
-        ? ["!", focused]
-        : null;
-    const routesVisible = !(isolating && ownLines);
-    for (const layer of ["routes", "routes-white"]) {
-      this.map.setFilter(layer, routeFilter);
-      this.map.setLayoutProperty(layer, "visibility", routesVisible ? "visible" : "none");
-    }
-    // Routes drawn as the subject are drawn to be seen; see ROUTE_WIDTH. Only
-    // while isolating: picked out against the network, the network's own
-    // widths are what keep the rest of it readable around them.
-    const emphasised = isolating && !ownLines && (focus?.routeIds.length ?? 0) > 0;
-    this.map.setPaintProperty("routes", "line-width", emphasised ? ROUTE_WIDTH_FOCUSED : ROUTE_WIDTH);
-    this.base.set("routes|line-opacity", emphasised ? ROUTE_OPACITY_FOCUSED : ROUTE_OPACITY);
-    this.map.setPaintProperty(
-      "routes-white",
-      "line-width",
-      emphasised ? ROUTE_CASING_WIDTH_FOCUSED : ROUTE_CASING_WIDTH,
-    );
-    this.map.setLayoutProperty("shapes", "visibility", isolating ? "none" : "visible");
-
-    // The stops of the thing in focus are the point of looking at it. Hidden
-    // only when isolating with no stops named - a day's worth of routes, where
-    // every stop in the city would be noise rather than an answer.
-    const showingStops = isolating && points > 0;
-    this.map.setFilter(
-      "stops",
-      showingStops ? ["in", ["get", "stop_id"], ["literal", focus!.stopIds]] : null,
-    );
-    this.map.setLayoutProperty("stops", "visibility", isolating && !showingStops ? "none" : "visible");
-    this.map.setPaintProperty("stops", "circle-radius", showingStops ? STOP_RADIUS_FOCUSED : STOP_RADIUS);
-    this.base.set("stops|circle-opacity", showingStops ? STOP_OPACITY_FOCUSED : STOP_OPACITY);
-    this.isolating = isolating;
+    // Isolating hides everything else, but only when the focus has something
+    // of its own to put there: an empty map tells a reader less than the
+    // network they can at least orient by.
+    this.isolating = Boolean(focus?.isolate) && lines + points > 0;
+    this.applySelection();
     this.applyMute();
-
     return { lines, points };
+  }
+
+  private rememberColors(properties: Record<string, unknown>[]): void {
+    for (const p of properties) {
+      if (p.route_id !== undefined && p.route_color) this.routeColors.set(String(p.route_id), String(p.route_color));
+    }
+  }
+
+  /** Route features of the tiles currently loaded, for their colour. */
+  private renderedRoutes(routeIds: string[]): FeatureCollection["features"] {
+    if (!routeIds.length || !this.map.getSource("routes")) return [];
+    try {
+      const found = this.map.querySourceFeatures("routes", {
+        sourceLayer: ROUTES_SOURCE_LAYER,
+        filter: ["in", ["get", "route_id"], ["literal", routeIds]],
+      });
+      const seen = new Map<string, FeatureCollection["features"][number]>();
+      for (const feature of found) seen.set(String(feature.properties?.route_id), feature);
+      return [...seen.values()];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Put the focus, the hover and the clicked feature on the network layers.
+   *
+   * The feed page's model: selected routes stay at full strength over a
+   * dimmed network and are picked out with a casing, and so are their stops.
+   * Garage adds isolation - the focus and nothing else - and routes whose own
+   * shapes the caller draws, whose one representative line would show a
+   * stretch a trip never runs.
+   */
+  private applySelection(): void {
+    // Asked before the layers exist: done once they do. Not `isStyleLoaded`,
+    // which is false whenever a tile is loading - with tiles, nearly always.
+    if (!this.map.getLayer("routes")) {
+      if (!this.selectionQueued) {
+        this.selectionQueued = true;
+        void this.ready.then(() => {
+          this.selectionQueued = false;
+          this.applySelection();
+        });
+      }
+      return;
+    }
+    const focus = this.focus;
+    const routeIds = focus?.routeIds ?? [];
+    const stopIds = focus?.stopIds ?? [];
+    const ownLines = (focus?.extra?.features.length ?? 0) > 0;
+    const isolating = this.isolating;
+    const showingStops = isolating && stopIds.length > 0;
+
+    // As on the feed page: a list - a screen's routes, a filter's result - is
+    // a filter, drawn plain with the rest dimmed or hidden; one route picked on
+    // its own is outlined, and so are its stops.
+    const picked = !ownLines && routeIds.length === 1 ? routeIds : [];
+    const filters = networkFilters({
+      routeIds: picked,
+      hoverIds: this.hoverIds,
+      clickedRouteId: this.clicked.routeId,
+      clickedStopId: this.clicked.stopId,
+      stopIds,
+      onlyRoutes: isolating ? (ownLines ? [] : routeIds) : null,
+      hideRoutes: ownLines ? routeIds : [],
+      onlyStops: isolating ? (showingStops ? stopIds : []) : null,
+    });
+    for (const id of NETWORK_LAYER_IDS) {
+      if (this.map.getLayer(id)) this.map.setFilter(id, filters[id]);
+    }
+    // A highlighted stop takes the colour of the route it is highlighted for.
+    const coloured = Object.fromEntries(
+      [...this.hoverIds, ...(routeIds.length === 1 ? routeIds : [])].flatMap((id) => {
+        const color = this.routeColors.get(id);
+        return color ? [[id, color]] : [];
+      }),
+    );
+    if (this.map.getLayer("stops-highlight")) {
+      this.map.setPaintProperty("stops-highlight", "circle-color", stopColor(coloured, this.colors));
+    }
+    this.base.set("routes|line-opacity", routeOpacity(isolating || ownLines ? [] : routeIds));
+    // Unrouted shapes and zones carry no route_id: hidden while isolating.
+    this.map.setLayoutProperty("shapes", "visibility", isolating ? "none" : "visible");
+  }
+
+  /** What is under the pointer, listed in the panel and picked out on the map. */
+  private hover(point: { x: number; y: number } | null): void {
+    const features = point ? this.featuresAt(point, ["stops", "routes", "routes-white"]) : [];
+    const ids = features.map((feature: any) =>
+      String(feature.properties?.route_id ?? feature.properties?.stop_id ?? ""),
+    );
+    this.map.getCanvas().style.cursor = features.length ? "pointer" : "";
+    this.rememberColors(features.map((feature: any) => feature.properties ?? {}));
+    this.hoverPanel.show(features.map((feature: any) => ({
+      isStop: feature.layer.id === "stops",
+      properties: feature.properties ?? {},
+    })));
+    if (ids.join("\u0000") === this.hoverIds.join("\u0000")) return;
+    this.hoverIds = ids;
+    this.applySelection();
+  }
+
+  private click(event: any): void {
+    const [feature] = this.featuresAt(event.point, ["stops-highlight", "stops", "routes-highlight", "routes", "routes-white"]);
+    this.popup?.remove();
+    this.popup = null;
+    if (!feature) {
+      this.clicked = {};
+      this.applySelection();
+      return;
+    }
+    const isStop = String(feature.layer.id).startsWith("stops");
+    const properties = feature.properties ?? {};
+    this.clicked = isStop ? { stopId: String(properties.stop_id) } : { routeId: String(properties.route_id) };
+    this.popup = new this.maplibregl.Popup({ maxWidth: "320px" })
+      .setLngLat(event.lngLat)
+      .setDOMContent(isStop ? stopPopup(properties) : routePopup(properties))
+      .addTo(this.map);
+    this.popup.on("close", () => {
+      this.clicked = {};
+      this.applySelection();
+    });
+    this.applySelection();
+  }
+
+  private featuresAt(point: { x: number; y: number }, layers: string[]): any[] {
+    const present = layers.filter((id) => this.map.getLayer(id));
+    if (!present.length) return [];
+    return this.map.queryRenderedFeatures([point.x, point.y], { layers: present });
   }
 
   /**
@@ -393,18 +512,24 @@ export class MapController {
   private isolating = false;
   /** Each network layer's opacity as last set, before muting. */
   private readonly base = new Map<string, unknown>([
-    ["routes|line-opacity", ROUTE_OPACITY],
-    ["routes-white|line-opacity", 0.8],
+    ["routes|line-opacity", routeOpacity([])],
+    ["routes-white|line-opacity", 1],
     ["shapes|line-opacity", 0.6],
-    ["stops|circle-opacity", STOP_OPACITY],
+    ["stops|circle-opacity", 0.4],
     ["locations-fill|fill-opacity", 0.12],
     ["locations-outline|line-opacity", 0.5],
   ]);
 
   private applyMute(): void {
-    // Asked before the style is in: done once it is.
-    if (!this.map.isStyleLoaded()) {
-      this.map.once("idle", () => this.applyMute());
+    // Asked before the layers exist: done once they do. See `applySelection`.
+    if (!this.map.getLayer("routes")) {
+      if (!this.muteQueued) {
+        this.muteQueued = true;
+        void this.ready.then(() => {
+          this.muteQueued = false;
+          this.applyMute();
+        });
+      }
       return;
     }
     const factor = this.muted && !this.isolating ? MUTED_OPACITY : 1;
@@ -433,21 +558,77 @@ export class MapController {
     const wanted = new Set(routeIds);
     const wantedStops = new Set(this.focus?.stopIds ?? []);
     // A route with no shapes still has stops, and framing on them is the
-    // difference between showing it and showing the whole world.
-    const stops = this.stopFeatures.features.filter((feature) =>
-      wantedStops.has((feature.properties as { stop_id?: string }).stop_id ?? ""),
-    );
+    // difference between showing it and showing the whole world. With tiles
+    // the network is not held here, so the stops are asked for by id.
+    const stops = this.tiles
+      ? await this.stopsById([...wantedStops])
+      : this.stopFeatures.features.filter((feature) =>
+          wantedStops.has((feature.properties as { stop_id?: string }).stop_id ?? ""),
+        );
     const lines = [
       ...(this.focus?.extra?.features ?? []),
-      ...this.routeFeatures.features.filter((feature) =>
-        wanted.has((feature.properties as { route_id?: string }).route_id ?? ""),
-      ),
+      ...(this.tiles
+        ? await this.tileRouteLines(routeIds)
+        : this.routeFeatures.features.filter((feature) =>
+            wanted.has((feature.properties as { route_id?: string }).route_id ?? ""),
+          )),
     ];
 
     // Only when there is something to frame on: a stop with no position in the
     // feed must leave the viewport alone rather than fly to nowhere.
     const features = options.stopsOnly && stops.length ? stops : [...lines, ...stops];
     if (features.length) this.fitTo({ type: "FeatureCollection", features }, 14);
+  }
+
+  /**
+   * Lines to frame routes on when they are tiles. `querySourceFeatures` only
+   * sees the tiles loaded in view, so routes elsewhere are framed on shapes
+   * their trips use, asked for by id. Bounded: framing needs the extent, not
+   * every shape of a network.
+   */
+  private async tileRouteLines(routeIds: string[]): Promise<FeatureCollection["features"]> {
+    const lines = this.renderedRoutes(routeIds);
+    const loaded = new Set(lines.map((feature) => String(feature.properties?.route_id)));
+    const missing = routeIds.filter((id) => !loaded.has(id)).slice(0, FRAME_ROUTE_LIMIT);
+    if (!missing.length) return lines;
+    try {
+      const trips = await this.source.query(
+        "trips",
+        [{ column: "route_id", op: "in", value: missing.join(",") }],
+        1,
+        FRAME_TRIP_ROWS,
+      );
+      const at = trips.columns.indexOf("shape_id");
+      const shapeIds = [...new Set(trips.rows.map((row) => row[at]).filter((id): id is string => Boolean(id)))];
+      if (at >= 0 && shapeIds.length) {
+        lines.push(...(await this.source.geojson("shapes", shapeIds.slice(0, FRAME_ROUTE_LIMIT))).features);
+      }
+    } catch {
+      /* framed on what is loaded */
+    }
+    return lines;
+  }
+
+  /** One route's row, for its colour when no tile holding it is loaded. */
+  private async routeRow(routeId: string): Promise<Record<string, string> | null> {
+    try {
+      const page = await this.source.query("routes", [{ column: "route_id", op: "eq", value: routeId }], 1, 1);
+      const row = page.rows[0];
+      if (!row) return null;
+      return Object.fromEntries(page.columns.map((column, index) => [column, row[index] ?? ""]));
+    } catch {
+      return null;
+    }
+  }
+
+  /** Stops by id from the source, for a map whose stops are tiles. */
+  private async stopsById(ids: string[]): Promise<FeatureCollection["features"]> {
+    if (!ids.length) return [];
+    try {
+      return (await this.source.geojson("stops", ids)).features;
+    } catch {
+      return [];
+    }
   }
 
   /**
@@ -464,9 +645,11 @@ export class MapController {
     if (!this.isVisible()) this.setVisible(true);
     if (this.pendingRefresh) await this.pendingRefresh;
 
-    const feature = this.stopFeatures.features.find(
-      (entry) => ((entry.properties as { stop_id?: string }).stop_id ?? "") === stopId,
-    );
+    const feature = this.tiles
+      ? (await this.stopsById([stopId]))[0]
+      : this.stopFeatures.features.find(
+          (entry) => ((entry.properties as { stop_id?: string }).stop_id ?? "") === stopId,
+        );
     const centre = (feature?.geometry as { coordinates?: [number, number] } | undefined)?.coordinates;
     if (!centre) return false;
 
@@ -655,6 +838,28 @@ export class MapController {
     if (simplified) this.simplifiedLayers.set(kind, simplified);
   }
 
+  /**
+   * Frame the tiles' extent, which their header states, once on the first
+   * draw - unless a focus has framed the map on itself by then.
+   */
+  private frameTiles(): void {
+    if (this.framedTiles) return;
+    const frame = (): boolean => {
+      const bounds = this.map.getSource("routes")?.bounds;
+      if (!bounds) return false;
+      this.framedTiles = true;
+      if (!this.focus) this.map.fitBounds(bounds, { padding: 40, maxZoom: 12, duration: 0 });
+      return true;
+    };
+    if (frame()) return;
+    const onData = (event: { sourceId?: string }) => {
+      if (event.sourceId === "routes" && frame()) this.map.off("sourcedata", onData);
+    };
+    this.map.on("sourcedata", onData);
+  }
+
+  private framedTiles = false;
+
   /** Names the layers the server had to reduce, once everything is drawn. */
   private simplificationNote(): string {
     const reduced = [...this.simplifiedLayers.keys()].map((kind) => LAYER_NOUNS[kind]);
@@ -694,7 +899,11 @@ export class MapController {
     for (const id of SOURCE_IDS) await this.setSourceData(id, EMPTY_FEATURE_COLLECTION);
 
     try {
-      for (const kind of LAYER_ORDER) await this.drawLayer(kind, controller.signal);
+      // Routes and stops come from the tiles, and the unrouted shapes are not
+      // drawn with them: what is left to build here is the zones.
+      const kinds = this.tiles ? LAYER_ORDER.filter((kind) => kind === "locations") : LAYER_ORDER;
+      for (const kind of kinds) await this.drawLayer(kind, controller.signal);
+      if (this.tiles) this.frameTiles();
       this.state.mapDataLoaded = true;
       // A screen opened by a deep link sets its focus while this is still
       // streaming; drawing clears every source, so the focus is put back
@@ -723,9 +932,36 @@ export class MapController {
    */
   destroy(): void {
     this.drawing?.abort();
+    this.popup?.remove();
+    this.hoverPanel.destroy();
     this.stopMark?.remove();
     this.stopMotion();
     for (const label of this.annotationLabels) label.remove();
     this.map.remove();
   }
+}
+
+/** What a host can tell the map beyond its basemap. */
+export interface MapOptions {
+  /** The catalog's tiles for this dataset: routes and stops are drawn from them. */
+  pmtiles?: NetworkTiles | null;
+  /** The colours the network is drawn against; defaults to the feed page's light theme. */
+  colors?: Partial<NetworkColors>;
+}
+
+let pmtilesRegistered: Promise<void> | null = null;
+
+/** The `pmtiles://` protocol, registered once for every map on the page. */
+function registerPmtiles(maplibregl: typeof MapLibre): Promise<void> {
+  pmtilesRegistered ??= import("pmtiles").then(({ Protocol }) => {
+    const protocol = new Protocol();
+    maplibregl.addProtocol("pmtiles", protocol.tile);
+  });
+  return pmtilesRegistered;
+}
+
+/** The viewer's `--bg` as `#rrggbb`, or null when it is not a plain hex colour. */
+function themeBackground(element: HTMLElement): string | null {
+  const value = getComputedStyle(element).getPropertyValue("--bg").trim();
+  return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value) ? value : null;
 }

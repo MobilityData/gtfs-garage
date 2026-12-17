@@ -189,13 +189,37 @@ describe("the routes layer", () => {
 
 describe("the shapes layer", () => {
   it("leaves out the shapes the routes layer already draws", async () => {
-    const { geometry, asked } = dataset(GTFS, (sql) => {
+    const { geometry } = dataset(GTFS, (sql) => {
       if (sql.includes("DISTINCT ON")) return [{ shape_id: "SH1", route_id: "10" }];
-      if (sql.includes("string_agg")) return [{ shape_id: "SH2", coords: "[[1,1],[2,2]]" }];
+      if (sql.includes("string_agg")) {
+        return [
+          { shape_id: "SH1", coords: "[[1,1],[2,2]]" },
+          { shape_id: "SH2", coords: "[[1,1],[2,2]]" },
+        ];
+      }
       return [{ n: 1n }];
     });
-    await geometry.collection("shapes");
-    expect(asked.find((sql) => sql.includes("string_agg"))).toContain("NOT IN");
+    const shapes = await geometry.collection("shapes");
+    expect(shapes.features.map((f) => (f.properties as { shape_id: string }).shape_id)).toEqual(["SH2"]);
+  });
+
+  it("reads shapes.txt once for both line layers, and picks route shapes once", async () => {
+    const { geometry, asked } = dataset(GTFS, (sql) => {
+      if (sql.includes("DISTINCT ON")) return [{ shape_id: "SH1", route_id: "10" }];
+      if (sql.includes("string_agg")) {
+        return [
+          { shape_id: "SH1", coords: "[[1,1],[2,2]]" },
+          { shape_id: "SH2", coords: "[[1,1],[2,2]]" },
+        ];
+      }
+      return [{ n: 1n }];
+    });
+    const routes = await geometry.collection("routes");
+    const shapes = await geometry.collection("shapes");
+    expect(routes.features).toHaveLength(1);
+    expect(shapes.features).toHaveLength(1);
+    expect(asked.filter((sql) => sql.includes("string_agg"))).toHaveLength(1);
+    expect(asked.filter((sql) => sql.includes("DISTINCT ON"))).toHaveLength(1);
   });
 
   it("thins against the budget, which is what keeps a national feed openable", async () => {

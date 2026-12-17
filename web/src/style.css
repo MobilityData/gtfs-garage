@@ -716,6 +716,81 @@
   pointer-events: none;
 }
 
+/* What is under the pointer, as the Mobility Database feed page lists it. */
+.gtfs-viewer .map-hover {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  width: 250px;
+  pointer-events: none;
+}
+.gtfs-viewer .map-hover-card {
+  background: var(--bg);
+  border-radius: 10px;
+  box-shadow: 1px 1px 5px 1px var(--shadow-color);
+  padding: 10px;
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+.gtfs-viewer .map-hover-kind {
+  font-size: 12px;
+  margin-bottom: 4px;
+  color: var(--muted);
+}
+.gtfs-viewer .map-hover-route,
+.gtfs-viewer .map-hover-stop {
+  font-size: 14px;
+  padding: 5px;
+  border-radius: 5px;
+}
+.gtfs-viewer .map-hover-route {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+/* A clicked route's or stop's details, in the viewer's colours. */
+.gtfs-viewer .maplibregl-popup-content {
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 2px 8px var(--shadow-color);
+}
+.gtfs-viewer .maplibregl-popup-anchor-top .maplibregl-popup-tip,
+.gtfs-viewer .maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+.gtfs-viewer .maplibregl-popup-anchor-top-right .maplibregl-popup-tip { border-bottom-color: var(--panel); }
+.gtfs-viewer .maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
+.gtfs-viewer .maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+.gtfs-viewer .maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip { border-top-color: var(--panel); }
+.gtfs-viewer .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--panel); }
+.gtfs-viewer .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--panel); }
+.gtfs-viewer .maplibregl-popup-close-button { color: var(--muted); }
+.gtfs-viewer .map-popup {
+  font-family: var(--font);
+  font-size: 13px;
+  min-width: 180px;
+}
+.gtfs-viewer .map-popup-header {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: var(--border);
+  font-size: 12.5px;
+  margin-bottom: 6px;
+}
+.gtfs-viewer .map-popup-title {
+  font-weight: 600;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+.gtfs-viewer .map-popup-line {
+  margin-top: 2px;
+}
+.gtfs-viewer .map-popup-link {
+  display: block;
+  margin-top: 4px;
+  word-break: break-all;
+}
+
 /* Type-aware cell rendering. The value itself is always the feed's own text;
    these only affect how it sits on the page. */
 .gtfs-viewer [data-el="table-scroll"] td.value-numeric,

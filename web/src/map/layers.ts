@@ -6,13 +6,13 @@
  * (where requestAnimationFrame never runs) the layers would never exist and the
  * feed's data would silently never reach the map.
  *
- * Route colouring follows the conventions used by mobilitydatabase.org - colour
- * from `route_color`, width by `route_type`, a white casing underneath - so the
- * two read alike. The geometry itself is generated locally from the feed's own
- * shapes.txt; nothing here depends on that service.
+ * Routes and stops are the Mobility Database feed page's own layers (see
+ * `network.ts`), drawn from the catalog's PMTiles when the host passes them and
+ * from the viewer's GeoJSON otherwise.
  */
 
 import type { BasemapSpec } from "./basemap";
+import { DEFAULT_NETWORK_COLORS, networkLayers, type NetworkColors, type NetworkTiles } from "./network";
 
 export const EMPTY_FEATURE_COLLECTION = {
   type: "FeatureCollection" as const,
@@ -22,63 +22,12 @@ export const EMPTY_FEATURE_COLLECTION = {
 const geojsonSource = () => ({ type: "geojson", data: EMPTY_FEATURE_COLLECTION });
 
 /**
- * How stops are drawn, and how they are drawn when they are the subject.
- *
- * Scaled by zoom rather than hidden at low zoom: an inspection tool has to
- * show where the stops are before you know where to zoom. The focused pair is
- * exported beside the ordinary one so the map can swap between them without a
- * second copy of either drifting out of step.
- */
-export const STOP_RADIUS = ["interpolate", ["linear"], ["zoom"], 6, 1.5, 12, 3, 16, 5];
-export const STOP_OPACITY = 0.45;
-export const STOP_RADIUS_FOCUSED = ["interpolate", ["linear"], ["zoom"], 6, 3, 12, 5, 16, 7];
-export const STOP_OPACITY_FOCUSED = 0.95;
-
-/**
- * How routes are drawn: across the network, and when they are the subject.
- *
- * Thin across the network, where two hundred routes have to share the map.
- * Picked out on their own - a filtered list, a route's card - the same widths
- * left a bus route a 1px line inside its white casing, which read as a white
- * road rather than a route. Exported in pairs so the map swaps between them
- * the way it swaps the stops'.
- */
-export const ROUTE_WIDTH = ["match", ["get", "route_type"], "3", 1, "1", 4, 3];
-export const ROUTE_WIDTH_FOCUSED = ["match", ["get", "route_type"], "3", 3.5, "1", 5, 4];
-export const ROUTE_CASING_WIDTH = ["match", ["get", "route_type"], "3", 5, "1", 10, 7];
-export const ROUTE_CASING_WIDTH_FOCUSED = ["match", ["get", "route_type"], "3", 6, "1", 9, 7];
-export const ROUTE_OPACITY = ["match", ["get", "route_type"], "1", 0.8, "3", 0.6, 0.7];
-export const ROUTE_OPACITY_FOCUSED = 0.95;
-
-/**
  * What a route whose own colour is too pale to see is drawn in.
  *
  * GTFS defaults `route_color` to white, and a white line inside a white casing
  * is no line at all - which is how route 84 vanished from a filtered map.
  */
 export const PALE_ROUTE_COLOR = "#6b7280";
-
-/** A route's colour as the map draws it: its own, unless too pale to see. Mirrors `routeLineColor`. */
-const ROUTE_COLOR = [
-  "let",
-  "rgba",
-  ["to-rgba", ["to-color", ["concat", "#", ["get", "route_color"]], "#3388ff"]],
-  [
-    "case",
-    [
-      ">",
-      [
-        "+",
-        ["*", 0.2126, ["at", 0, ["var", "rgba"]]],
-        ["*", 0.7152, ["at", 1, ["var", "rgba"]]],
-        ["*", 0.0722, ["at", 2, ["var", "rgba"]]],
-      ],
-      0.85 * 255,
-    ],
-    PALE_ROUTE_COLOR,
-    ["to-color", ["concat", "#", ["get", "route_color"]], "#3388ff"],
-  ],
-];
 
 /** What the highlight is drawn in when the thing highlighted has no colour of its own. */
 export const HIGHLIGHT_COLOR = "#ff0066";
@@ -118,11 +67,23 @@ type StyleSpec = Record<string, unknown> & {
   layers: Record<string, unknown>[];
 };
 
-function feedSources(): Record<string, unknown> {
-  return Object.fromEntries(SOURCE_IDS.map((id) => [id, geojsonSource()]));
+/** Options for the feed's layers: the catalog's tiles, and the colours to draw against. */
+export interface FeedStyleOptions {
+  tiles?: NetworkTiles | null;
+  colors?: NetworkColors;
 }
 
-function feedLayers(): Record<string, unknown>[] {
+/** GeoJSON sources, except routes and stops when the catalog's tiles draw them. */
+function feedSources(tiles?: NetworkTiles | null): Record<string, unknown> {
+  const sources: Record<string, unknown> = Object.fromEntries(SOURCE_IDS.map((id) => [id, geojsonSource()]));
+  if (tiles) {
+    sources.routes = { type: "vector", url: `pmtiles://${tiles.routes}` };
+    sources.stops = { type: "vector", url: `pmtiles://${tiles.stops}` };
+  }
+  return sources;
+}
+
+function feedLayers(colors: NetworkColors, tiles?: NetworkTiles | null): Record<string, unknown>[] {
   return [
     // Zones first, so they sit under the lines. A zone is an area a rider can
     // be picked up in, not a thing drawn on top of the network.
@@ -146,38 +107,7 @@ function feedLayers(): Record<string, unknown>[] {
       source: "shapes",
       paint: { "line-color": "#9ca3af", "line-width": 1.5, "line-opacity": 0.6 },
     },
-    {
-      id: "routes-white",
-      type: "line",
-      source: "routes",
-      layout: { "line-cap": "round", "line-join": "round" },
-      paint: {
-        "line-color": "#ffffff",
-        "line-width": ROUTE_CASING_WIDTH,
-        "line-opacity": 0.8,
-      },
-    },
-    {
-      id: "routes",
-      type: "line",
-      source: "routes",
-      layout: { "line-cap": "round", "line-join": "round" },
-      paint: {
-        "line-color": ROUTE_COLOR,
-        "line-width": ROUTE_WIDTH,
-        "line-opacity": ROUTE_OPACITY,
-      },
-    },
-    {
-      id: "stops",
-      type: "circle",
-      source: "stops",
-      paint: {
-        "circle-radius": STOP_RADIUS,
-        "circle-color": "#1c1e21",
-        "circle-opacity": STOP_OPACITY,
-      },
-    },
+    ...networkLayers(colors, tiles),
     {
       id: "highlight-fill",
       type: "fill",
@@ -261,7 +191,10 @@ function emptyStyle(): StyleSpec {
  * map is constructed from one complete style object and the feed's layers exist
  * from the first frame.
  */
-export async function buildStyle(basemap: BasemapSpec): Promise<Record<string, unknown>> {
+export async function buildStyle(
+  basemap: BasemapSpec,
+  options: FeedStyleOptions = {},
+): Promise<Record<string, unknown>> {
   let style = emptyStyle();
 
   if (basemap.kind === "vector" && basemap.url) {
@@ -290,7 +223,7 @@ export async function buildStyle(basemap: BasemapSpec): Promise<Record<string, u
     style.layers.push({ id: "basemap", type: "raster", source: "basemap", minzoom: 0, maxzoom: 22 });
   }
 
-  Object.assign(style.sources, feedSources());
-  style.layers.push(...feedLayers());
+  Object.assign(style.sources, feedSources(options.tiles));
+  style.layers.push(...feedLayers(options.colors ?? DEFAULT_NETWORK_COLORS, options.tiles));
   return style;
 }

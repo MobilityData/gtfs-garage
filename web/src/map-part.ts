@@ -10,7 +10,9 @@ import { MapController } from "./map/map";
 import type { MapPart } from "./mount";
 
 export const mapPart: MapPart = {
-  create: (dom, state, source, basemap) => MapController.create(dom, state, source, basemap),
+  create: (dom, state, source, basemap, options) => MapController.create(dom, state, source, basemap, options),
 };
 
-export type { MapPart, MapHandle } from "./mount";
+export type { MapPart, MapHandle, MapPartOptions } from "./mount";
+// The feed page's network layers, for a host drawing its own map the same way.
+export * from "./map/network";
