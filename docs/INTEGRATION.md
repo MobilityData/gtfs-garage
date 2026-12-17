@@ -23,6 +23,7 @@ generated from it. Nothing below restates it.
 ```sh
 npm install gtfs-garage-web
 npm install maplibre-gl            # only if you want the map
+npm install pmtiles                # only if you pass the map `pmtiles`
 ```
 
 **The package is ESM only.** There is no UMD or IIFE build, no `<script>`
@@ -95,6 +96,8 @@ Both `mount` and `<GtfsGarage>` take the same options.
 | `source` | a REST source on `baseUrl` | Your own `ViewerSource`. Takes precedence over `baseUrl`. |
 | `map` | none | `mapPart` from `gtfs-garage-web/map`. Omitted means no map pane — there is nothing to draw one with. |
 | `basemap` | the server's setting | A preset (`openfreemap`, `esri`, `osm`, `carto`, `none`), a raster tile template, or a vector style URL. |
+| `pmtiles` | none | `{routes, stops}`: URLs of the dataset's `routes.pmtiles` and `stops.pmtiles`, as the Mobility Database publishes them. Routes and stops are drawn from the tiles instead of being built in the browser. |
+| `mapColors` | the feed page's light theme | `Partial<NetworkColors>`: the basemap's overall colour, the casing used against it, stops, and the paper behind a highlighted stop. |
 | `parts` | `{load: false, options: false}` | Which extra pieces to build. The feed-picker dialog and the options menu belong to the standalone application; an embedded viewer gets neither. |
 | `history` | `memoryHistory()` | Where Back goes. The default is a stack the viewer keeps to itself, so **your address bar is left alone**. Pass `browserHistory()` to make a view a shareable link, which only makes sense if the viewer owns the page. |
 | `quality` | off | The Quality section: `true`, or a `QualityOptions` object (below). Off, there is no Quality screen and no tours. See [QUALITY.md](QUALITY.md). |

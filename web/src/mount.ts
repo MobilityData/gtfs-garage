@@ -12,6 +12,7 @@ import "./style.css";
 import { createDom } from "./dom";
 import { buildViewer, type ViewerParts } from "./markup";
 import { applyTheme, clearTheme, type ViewerTheme } from "./theme";
+import type { NetworkColors, NetworkTiles } from "./map/network";
 import { RestSource } from "./sources/rest";
 import type { Dom } from "./dom";
 import type { FeatureCollection, TablesResponse, ViewerSource } from "./sources/types";
@@ -40,6 +41,7 @@ import type { TourEditor } from "./quality/editor/editor";
 
 export type { ViewerParts } from "./markup";
 export type { ThemeMode, ThemeTokens, ViewerTheme } from "./theme";
+export type { NetworkColors, NetworkTiles } from "./map/network";
 
 /**
  * What a focus actually put on the map.
@@ -167,6 +169,18 @@ export interface ViewerOptions {
    */
   basemap?: string;
   /**
+   * The catalog's PMTiles for this dataset, as the Mobility Database feed page
+   * reads them. Routes and stops are drawn from them instead of being built in
+   * the browser.
+   */
+  pmtiles?: NetworkTiles;
+  /**
+   * The colours the network is drawn against: the basemap's overall colour, the
+   * casing used when a route is closer to it, stops, and the paper behind a
+   * highlighted stop. Defaults to the feed page's light theme.
+   */
+  mapColors?: Partial<NetworkColors>;
+  /**
    * The map implementation, from this package's `./map` entry. Omitted means no
    * map pane: there is nothing to draw one with.
    */
@@ -264,7 +278,14 @@ export interface MapPart {
     state: AppState,
     source: ViewerSource,
     basemap?: string | null,
+    options?: MapPartOptions,
   ): Promise<MapHandle>;
+}
+
+/** What the viewer passes the map beyond its basemap. See `ViewerOptions`. */
+export interface MapPartOptions {
+  pmtiles?: NetworkTiles | null;
+  colors?: Partial<NetworkColors>;
 }
 
 /** What `MapHandle.annotate` draws. */
@@ -406,10 +427,11 @@ async function createMap(
   state: AppState,
   source: ViewerSource,
   basemap?: string | null,
+  options?: MapPartOptions,
 ): Promise<MapHandle | undefined> {
   if (!part) return undefined;
   try {
-    return await part.create(dom, state, source, basemap);
+    return await part.create(dom, state, source, basemap, options);
   } catch (error) {
     console.error("The map could not be created:", error);
     const pane = dom.el("map");
@@ -462,7 +484,10 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
   // A vector style has to be fetched before the map is constructed, and which
   // one is a server setting unless the host names it.
   const basemap = options.basemap ?? config?.basemap;
-  const map = await createMap(options.map, dom, state, source, basemap);
+  const map = await createMap(options.map, dom, state, source, basemap, {
+    pmtiles: options.pmtiles ?? null,
+    colors: options.mapColors,
+  });
   map?.restoreVisibility();
 
   // Files mode keeps the map on what the view selects; see FilesMap. Only

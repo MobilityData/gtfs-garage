@@ -133,7 +133,9 @@ export function createMapGeometry(run: Run, catalogue: Catalogue): MapGeometry {
    * No feed is special-cased: one twice as large is reduced twice as hard, and
    * there is no threshold to retune as feeds grow.
    */
-  const vertexStep = async (): Promise<number> => {
+  let stepOnce: Promise<number> | null = null;
+  const vertexStep = (): Promise<number> => (stepOnce ??= countedStep());
+  const countedStep = async (): Promise<number> => {
     if (missing("shapes")) return 1;
     try {
       const rows = await run(`SELECT COUNT(*) AS n FROM ${catalogue.file("shapes")}`);
@@ -267,8 +269,17 @@ export function createMapGeometry(run: Run, catalogue: Catalogue): MapGeometry {
     return features;
   };
 
-  /** Which shape each route is drawn with, and what to label it. */
-  const routeShapes = async (): Promise<Map<string, Record<string, string>>> => {
+  /**
+   * Which shape each route is drawn with, and what to label it. Asked for by
+   * both line layers, and the answer does not change while a feed is open.
+   */
+  let routeShapesOnce: Promise<Map<string, Record<string, string>>> | null = null;
+  const routeShapes = (): Promise<Map<string, Record<string, string>>> =>
+    (routeShapesOnce ??= pickRouteShapes().catch((error) => {
+      routeShapesOnce = null;
+      throw error;
+    }));
+  const pickRouteShapes = async (): Promise<Map<string, Record<string, string>>> => {
     if (missing("routes") || missing("trips")) return new Map();
     const rows = await run(routeShapesSql());
 
@@ -291,11 +302,65 @@ export function createMapGeometry(run: Run, catalogue: Catalogue): MapGeometry {
     return byShape;
   };
 
+  /**
+   * Every shape, thinned, read once for the two line layers.
+   *
+   * Routes take their representative shapes and the shapes layer the rest, so
+   * scanning `shapes` per layer read the largest file of a feed twice to split
+   * it in two. Held until both layers have taken their part, then let go.
+   */
+  let wholeShapes: Promise<Map<string, [number, number][]>> | null = null;
+  const taken = new Set<GeoJsonKind>();
+  const shapeLines = async (step: number, kind: GeoJsonKind): Promise<Map<string, [number, number][]>> => {
+    const pending = (wholeShapes ??= readShapes(step));
+    let lines: Map<string, [number, number][]>;
+    try {
+      lines = await pending;
+    } catch (error) {
+      if (wholeShapes === pending) wholeShapes = null;
+      throw error;
+    }
+    taken.add(kind);
+    if (taken.has("routes") && taken.has("shapes") && wholeShapes === pending) {
+      wholeShapes = null;
+      taken.clear();
+    }
+    return lines;
+  };
+  const readShapes = async (step: number): Promise<Map<string, [number, number][]>> => {
+    const lines = new Map<string, [number, number][]>();
+    if (missing("shapes")) return lines;
+    for (const row of await run(shapeRowsSql(step, ""))) {
+      const coordinates = coordsFrom(text(row.coords), step);
+      if (coordinates.length >= 2) lines.set(text(row.shape_id), coordinates);
+    }
+    return lines;
+  };
+  const linesFeatures = (
+    lines: Map<string, [number, number][]>,
+    properties: (shapeId: string) => Record<string, string> | null,
+  ): GeoFeature[] => {
+    const features: GeoFeature[] = [];
+    for (const [shapeId, coordinates] of lines) {
+      const own = properties(shapeId);
+      if (own) features.push({ type: "Feature", geometry: { type: "LineString", coordinates }, properties: own });
+    }
+    return features;
+  };
+
   const routes = async (step: number): Promise<GeoFeature[]> => {
     const byShape = await routeShapes();
-    if (!byShape.size) return [];
-    const where = `WHERE shape_id IN (${idList([...byShape.keys()])})`;
-    return shapeFeatures(step, where, (shapeId) => byShape.get(shapeId) ?? null);
+    if (!byShape.size) {
+      // Nothing for this layer to take, so the shapes layer is the cache's only reader.
+      taken.add("routes");
+      if (taken.has("shapes")) {
+        wholeShapes = null;
+        taken.clear();
+      }
+      return [];
+    }
+    const lines = await shapeLines(step, "routes");
+    return linesFeatures(lines, (shapeId) => byShape.get(shapeId) ?? null);
   };
 
   /**
@@ -313,10 +378,8 @@ export function createMapGeometry(run: Run, catalogue: Catalogue): MapGeometry {
       return shapeFeatures(1, where, (shapeId) => ({ shape_id: shapeId }));
     }
     const byShape = await routeShapes();
-    const where = byShape.size
-      ? `WHERE shape_id NOT IN (${idList([...byShape.keys()])})`
-      : "";
-    return shapeFeatures(step, where, (shapeId) => ({ shape_id: shapeId }));
+    const lines = await shapeLines(step, "shapes");
+    return linesFeatures(lines, (shapeId) => (byShape.has(shapeId) ? null : { shape_id: shapeId }));
   };
 
   /**
