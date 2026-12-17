@@ -22,6 +22,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
+from gtfs_garage_gen.models.extension import Extension
 from gtfs_garage_gen.models.load_metrics import LoadMetrics
 from gtfs_garage_gen.models.missing_file import MissingFile
 from gtfs_garage_gen.models.table_info import TableInfo
@@ -37,8 +38,9 @@ class TablesResponse(BaseModel):
     source: StrictStr = Field(description="What to call this feed in the header.")
     tables: List[TableInfo]
     missing: Optional[List[MissingFile]] = Field(default=None, description="Files absent from this feed that GTFS says it needs. Empty for a complete feed, which is the usual case.")
+    extensions: Optional[List[Extension]] = Field(default=None, description="The extensions some of this feed's files may be from. Empty for a feed with only GTFS files; omitted by a source that does not detect extensions.")
     metrics: Optional[LoadMetrics] = None
-    __properties: ClassVar[List[str]] = ["source", "tables", "missing", "metrics"]
+    __properties: ClassVar[List[str]] = ["source", "tables", "missing", "extensions", "metrics"]
 
     model_config = {
         "populate_by_name": True,
@@ -91,6 +93,13 @@ class TablesResponse(BaseModel):
                 if _item:
                     _items.append(_item.to_dict())
             _dict['missing'] = _items
+        # override the default output from pydantic by calling `to_dict()` of each item in extensions (list)
+        _items = []
+        if self.extensions:
+            for _item in self.extensions:
+                if _item:
+                    _items.append(_item.to_dict())
+            _dict['extensions'] = _items
         # override the default output from pydantic by calling `to_dict()` of metrics
         if self.metrics:
             _dict['metrics'] = self.metrics.to_dict()
@@ -109,6 +118,7 @@ class TablesResponse(BaseModel):
             "source": obj.get("source"),
             "tables": [TableInfo.from_dict(_item) for _item in obj.get("tables")] if obj.get("tables") is not None else None,
             "missing": [MissingFile.from_dict(_item) for _item in obj.get("missing")] if obj.get("missing") is not None else None,
+            "extensions": [Extension.from_dict(_item) for _item in obj.get("extensions")] if obj.get("extensions") is not None else None,
             "metrics": LoadMetrics.from_dict(obj.get("metrics")) if obj.get("metrics") is not None else None
         })
         return _obj

@@ -33,6 +33,7 @@ import { LINE_COLUMN } from "./types";
 
 export { LINE_COLUMN };
 import { columnInfo, missingFiles, schemaTables } from "../schema";
+import { describedFiles, detectExtensions, foundExtensions } from "../extensions";
 import { createExplore, type Catalogue, type Explore } from "./explore";
 import { createMapGeometry, type MapGeometry } from "./explore/geojson";
 import type { NdjsonMessage } from "./ndjson";
@@ -405,19 +406,30 @@ export class ParquetSource implements ViewerSource {
       };
     });
 
+    const detected = detectExtensions(this.present);
+    const describing = describedFiles(this.present, detected);
+
     return {
       metrics: this.metrics(files, manifest),
       source: this.options.name ?? this.options.baseUrl,
       tables: summaries.map(({ table, columns, rowCount }) => ({
         name: table,
         row_count: rowCount,
-        columns: columns.map((column) => columnInfo(table, column, this.present)),
+        columns: columns.map((column) =>
+          columnInfo(table, column, this.present, {
+            described: describing,
+            fromExtension: Boolean(detected[table]?.applied),
+          }),
+        ),
         forbidden: null,
         // A dataset that recorded no verdict is numbered by position all the
         // same, but not vouched for. Zones are a GeoJSON document, not lines.
         lines: table === "locations" ? null : (described.get(table)?.lines ?? "approximate"),
+        extensions: detected[table]?.extensions ?? [],
+        applied_extension: detected[table]?.applied ?? null,
       })),
       missing: missingFiles(this.present),
+      extensions: foundExtensions(detected),
     };
   }
 

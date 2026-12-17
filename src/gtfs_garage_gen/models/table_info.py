@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, field_v
 from typing import Any, ClassVar, Dict, List, Optional
 from gtfs_garage_gen.models.column_info import ColumnInfo
 from gtfs_garage_gen.models.file_condition import FileCondition
+from gtfs_garage_gen.models.table_extension import TableExtension
 try:
     from typing import Self
 except ImportError:
@@ -38,7 +39,9 @@ class TableInfo(BaseModel):
     columns: List[ColumnInfo]
     forbidden: Optional[FileCondition] = None
     lines: Optional[StrictStr] = Field(default=None, description="Whether this table's line numbers match the file it was read from. `exact` was checked against the file's lines at conversion; `approximate` could not be, and can be off after a multi-line value, a blank line or a row the loader could not read. Null when the table is not read from lines at all, as with locations.geojson.")
-    __properties: ClassVar[List[str]] = ["name", "row_count", "columns", "forbidden", "lines"]
+    extensions: Optional[List[TableExtension]] = Field(default=None, description="For a file that is not GTFS's, the extensions it may be from, best match first: those defining a file of this name whose required columns it has. Empty for a GTFS file, and for a file no known extension defines. A source that does not detect extensions omits it, and the viewer then groups no files by extension.")
+    applied_extension: Optional[StrictStr] = Field(default=None, description="The extension whose definition describes this file's columns - their types, codes and links. Null when no extension matched, or when two matched equally well and the columns are shown as plain text.")
+    __properties: ClassVar[List[str]] = ["name", "row_count", "columns", "forbidden", "lines", "extensions", "applied_extension"]
 
     @field_validator('lines')
     def lines_validate_enum(cls, value):
@@ -97,6 +100,13 @@ class TableInfo(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of forbidden
         if self.forbidden:
             _dict['forbidden'] = self.forbidden.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of each item in extensions (list)
+        _items = []
+        if self.extensions:
+            for _item in self.extensions:
+                if _item:
+                    _items.append(_item.to_dict())
+            _dict['extensions'] = _items
         # set to None if forbidden (nullable) is None
         # and model_fields_set contains the field
         if self.forbidden is None and "forbidden" in self.model_fields_set:
@@ -106,6 +116,11 @@ class TableInfo(BaseModel):
         # and model_fields_set contains the field
         if self.lines is None and "lines" in self.model_fields_set:
             _dict['lines'] = None
+
+        # set to None if applied_extension (nullable) is None
+        # and model_fields_set contains the field
+        if self.applied_extension is None and "applied_extension" in self.model_fields_set:
+            _dict['applied_extension'] = None
 
         return _dict
 
@@ -123,7 +138,9 @@ class TableInfo(BaseModel):
             "row_count": obj.get("row_count"),
             "columns": [ColumnInfo.from_dict(_item) for _item in obj.get("columns")] if obj.get("columns") is not None else None,
             "forbidden": FileCondition.from_dict(obj.get("forbidden")) if obj.get("forbidden") is not None else None,
-            "lines": obj.get("lines")
+            "lines": obj.get("lines"),
+            "extensions": [TableExtension.from_dict(_item) for _item in obj.get("extensions")] if obj.get("extensions") is not None else None,
+            "applied_extension": obj.get("applied_extension")
         })
         return _obj
 

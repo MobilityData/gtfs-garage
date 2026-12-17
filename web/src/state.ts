@@ -1,6 +1,7 @@
 import type {
   CalendarDay,
   ColumnInfo,
+  Extension,
   Filter,
   MissingFile,
   ServicePattern,
@@ -97,6 +98,8 @@ export interface AppState {
   screens: Screen[];
   /** Files GTFS says this feed needs and it does not have. */
   missing: MissingFile[];
+  /** The extensions some of the feed's files may be from, as the source detected them. */
+  extensions: Extension[];
   columnInfoByName: Record<string, ColumnInfo>;
   view: View;
   pageSize: number;
@@ -146,6 +149,7 @@ export function createState(): AppState {
     tables: [],
     screens: [],
     missing: [],
+    extensions: [],
     columnInfoByName: {},
     view: { table: "", filters: [], page: 1 },
     pageSize: 100,

@@ -1000,6 +1000,60 @@ export interface components {
              * @enum {string|null}
              */
             lines?: "exact" | "approximate" | null;
+            /** @description For a file that is not GTFS's, the extensions it may be from, best match first: those defining a file of this name whose required columns it has. Empty for a GTFS file, and for a file no known extension defines. A source that does not detect extensions omits it, and the viewer then groups no files by extension. */
+            extensions?: components["schemas"]["TableExtension"][];
+            /**
+             * @description The extension whose definition describes this file's columns - their types, codes and links. Null when no extension matched, or when two matched equally well and the columns are shown as plain text.
+             * @example tods
+             */
+            applied_extension?: string | null;
+        };
+        /** @description An extension a file may be from. */
+        TableExtension: {
+            /**
+             * @description The extension, as `TablesResponse.extensions` describes it.
+             * @example tods
+             */
+            id: string;
+            /** @description The file's columns this extension does not define. */
+            unknown_columns: string[];
+        };
+        /** @description A set of files some producers add to GTFS feeds, and where it is documented. The files are matched on their name and columns, so the same name can belong to more than one extension. */
+        Extension: {
+            /** @example tods */
+            id: string;
+            /** @example Transit Operational Data Standard */
+            title: string;
+            /** @example TODS */
+            short_name: string;
+            /**
+             * @description Who publishes the documentation.
+             * @example MobilityData
+             */
+            owner?: string | null;
+            /**
+             * @description The version or edition described, in the documentation's own terms.
+             * @example 2.1.0
+             */
+            version?: string | null;
+            /**
+             * @description When that version was published, as precisely as known (YYYY-MM-DD or YYYY-MM).
+             * @example 2025-04-16
+             */
+            published?: string | null;
+            /**
+             * @description What kind of reference the documentation is: a standard with a governance process, a government specification, a tool's own documentation, or a vendor's reference page.
+             * @enum {string}
+             */
+            reliability: "governed_standard" | "government_spec" | "tool_documentation" | "vendor_reference";
+            /**
+             * @description Where the extension is documented.
+             * @example https://tods-transit.org/spec/
+             */
+            documentation?: string | null;
+            description?: string | null;
+            /** @description This feed's files that may be from this extension. */
+            tables: string[];
         };
         /** @description What one file cost to open. */
         FileMetrics: {
@@ -1123,6 +1177,8 @@ export interface components {
              * @default []
              */
             missing: components["schemas"]["MissingFile"][];
+            /** @description The extensions some of this feed's files may be from. Empty for a feed with only GTFS files; omitted by a source that does not detect extensions. */
+            extensions?: components["schemas"]["Extension"][];
             metrics?: components["schemas"]["LoadMetrics"];
         };
         PageResponse: {

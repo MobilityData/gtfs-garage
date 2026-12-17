@@ -200,6 +200,30 @@
    so only the marker is muted. */
 .gtfs-viewer .table-tab.forbidden .count { font-style: italic; }
 
+/* Who defines the files below: GTFS, an extension, or nobody known. Only drawn
+   when a feed has files that are not GTFS's. */
+.gtfs-viewer .table-group {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 12px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  cursor: default;
+}
+.gtfs-viewer .table-group:first-child { padding-top: 4px; }
+.gtfs-viewer .table-group a {
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--accent);
+}
+/* A file more than one extension could have written; the tooltip names them. */
+.gtfs-viewer .table-tab .ambiguous { text-decoration: underline dotted; text-underline-offset: 3px; }
+
 /* A column: the toolbar, then the panes. Back and the chosen day stay at the
    top whichever way a screen asks for the map, which a toolbar inside one of
    the panes does not - it slides under a map laid above it. */

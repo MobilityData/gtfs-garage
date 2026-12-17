@@ -10,7 +10,7 @@
 import document from "../../core/src/gtfs_garage_core/data/gtfs-schema.json";
 import type { ColumnInfo, MissingFile, RelatedLink } from "./sources/types";
 
-interface Field {
+export interface Field {
   type?: string;
   values?: Record<string, string>;
   required?: ColumnInfo["required"];
@@ -38,28 +38,42 @@ const TABLES = document.tables as unknown as Record<string, Table>;
 const FIELD_TYPES = document.fieldTypes as unknown as Record<string, FieldType>;
 const ENUM_LIKE = new Set(document.enumLikeColumns as string[]);
 
-/** The column holding each table's own id, for the reverse links below. */
-const PRIMARY_ID = Object.fromEntries(
-  Object.entries(TABLES)
-    .map(([table, entry]) => [table, Object.entries(entry.fields).find(([, f]) => f.primaryKey)?.[0]])
-    .filter(([, column]) => column),
-) as Record<string, string>;
+/** Each table's fields, as a feed's files are described. */
+export type Described = Record<string, Record<string, Field>>;
+
+const GTFS_FIELDS: Described = Object.fromEntries(Object.entries(TABLES).map(([table, entry]) => [table, entry.fields]));
 
 /**
  * Every (table, column) whose foreign key points at this table's id - what the
- * viewer offers as "show related rows". Mirrors `core/schema.py:related_tables`.
+ * viewer offers as "show related rows". Mirrors `related_to` in
+ * `core/queries.py:table_summaries`.
  */
-function relatedTables(table: string): RelatedLink[] {
-  const id = PRIMARY_ID[table];
+function relatedTables(table: string, described: Described): RelatedLink[] {
+  const id = Object.entries(described[table] ?? {}).find(([, f]) => f.primaryKey)?.[0];
   if (!id) return [];
   const links: RelatedLink[] = [];
-  for (const [other, entry] of Object.entries(TABLES)) {
-    for (const [column, field] of Object.entries(entry.fields)) {
+  for (const [other, fields] of Object.entries(described)) {
+    for (const [column, field] of Object.entries(fields)) {
       const reference = field.references;
-      if (reference?.table === table && reference.field === id) links.push({ table: other, column });
+      if (reference?.table === table && reference.field === id && !(other === table && column === id)) {
+        links.push({ table: other, column });
+      }
     }
   }
   return links;
+}
+
+/**
+ * How a feed's files are described, where that is not GTFS's own description.
+ *
+ * `described` replaces the GTFS schema for the feed - its files as GTFS and the
+ * extensions applied to them describe them - and `fromExtension` says this
+ * table's description is an extension's, whose codes mark its columns as
+ * picklists rather than GTFS's list of enum-like column names.
+ */
+export interface Describing {
+  described?: Described;
+  fromExtension?: boolean;
 }
 
 /**
@@ -68,19 +82,25 @@ function relatedTables(table: string): RelatedLink[] {
  * `present` is the tables this feed actually has: a link is only offered when
  * its target is there, which is the same rule the REST source applies.
  */
-export function columnInfo(table: string, column: string, present: Record<string, string[]>): ColumnInfo {
-  const field = TABLES[table]?.fields[column] ?? {};
+export function columnInfo(
+  table: string,
+  column: string,
+  present: Record<string, string[]>,
+  { described = GTFS_FIELDS, fromExtension = false }: Describing = {},
+): ColumnInfo {
+  const fields = described[table] ?? {};
+  const field = fields[column] ?? {};
   const shape = FIELD_TYPES[field.type ?? ""];
   const reference = field.references;
   const resolves = reference && present[reference.table]?.includes(reference.field);
-  const isPrimary = Object.entries(TABLES[table]?.fields ?? {}).find(([, f]) => f.primaryKey)?.[0] === column;
+  const isPrimary = Object.entries(fields).find(([, f]) => f.primaryKey)?.[0] === column;
 
   return {
     name: column,
     fk_table: resolves ? reference.table : null,
     fk_column: resolves ? reference.field : null,
-    enum_like: ENUM_LIKE.has(column),
-    related: isPrimary ? relatedTables(table).filter((l) => present[l.table]?.includes(l.column)) : [],
+    enum_like: fromExtension ? field.type === "ENUM" : ENUM_LIKE.has(column),
+    related: isPrimary ? relatedTables(table, described).filter((l) => present[l.table]?.includes(l.column)) : [],
     type: field.type ?? null,
     values: field.values ?? null,
     required: field.required ?? null,
