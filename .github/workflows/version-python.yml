@@ -53,7 +53,8 @@ jobs:
             echo "::error file=core/src/gtfs_garage_core/__init__.py::gtfs-garage-core is $core but gtfs-garage is $after; bump both to the same version"
             exit 1
           fi
-          if ! grep -q "\"gtfs-garage-core==$after\"" pyproject.toml; then
+          # An extra, such as [map], may come between the name and the pin.
+          if ! grep -Eq "\"gtfs-garage-core(\[[a-z,]+\])?==$after\"" pyproject.toml; then
             echo "::error file=pyproject.toml::pin gtfs-garage-core==$after in the dependencies"
             exit 1
           fi
