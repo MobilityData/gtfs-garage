@@ -405,6 +405,16 @@ class GtfsFeed:
         written.append(self._manifest(destination, tables))
         return written
 
+    def build_map(self, destination: Path, *, force: bool = False, cancel=None, con=None):
+        """Write the feed's map tiles into `destination`. See `tiles.build_map`.
+
+        `con` defaults to a cursor of its own, so requests can read the feed
+        meanwhile; pass one to be able to interrupt it.
+        """
+        from gtfs_garage_core.tiles import build_map
+
+        return build_map(con or self.cursor(), self.tables, destination, force=force, cancel=cancel)
+
     def _manifest(self, destination: Path, tables: list[dict]) -> Path:
         """Write the manifest for `tables` into `destination`. See `convert.write_manifest`."""
         return write_manifest(

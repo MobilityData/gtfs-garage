@@ -29,6 +29,12 @@ dependencies = [
     "duckdb~=1.5",
 ]
 
+[project.optional-dependencies]
+# tippecanoe, which `tiles.build_map` runs to write the map tiles. A binary
+# wheel with no Windows build, so the map is left out there rather than the
+# install failing.
+map = ["tippecanoe~=2.72; sys_platform != 'win32'"]
+
 [project.urls]
 Homepage = "https://github.com/MobilityData/gtfs-garage"
 Repository = "https://github.com/MobilityData/gtfs-garage"

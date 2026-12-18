@@ -11,6 +11,7 @@ import type {
   GeoJsonKind,
   GtfsSource,
   LoadProgress,
+  MapStatus,
   Overview,
   PageResponse,
   RouteDetail,
@@ -213,6 +214,15 @@ export class RestSource implements GtfsSource {
 
   async removeDemo(id: string): Promise<Demo[]> {
     return (await fetchJson<{ demos: Demo[] }>(`${this.baseUrl}/api/quality/demos/${encodeURIComponent(id)}`, { method: "DELETE" })).demos;
+  }
+
+  async mapStatus(): Promise<MapStatus> {
+    const status = await fetchJson<MapStatus>(`${this.baseUrl}/api/map`);
+    // A PMTiles reader needs the whole URL: the protocol drops the page's base.
+    // The paths are already rooted, demo prefix included, so only the origin is taken.
+    const server = new URL(this.baseUrl || "/", window.location.href);
+    const absolute = (path: string | null) => (path ? new URL(path, server).href : null);
+    return { ...status, routes: absolute(status.routes), stops: absolute(status.stops) };
   }
 
   loadProgress(): Promise<LoadProgress> {

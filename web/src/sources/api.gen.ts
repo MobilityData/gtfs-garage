@@ -201,6 +201,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The open feed's map tiles
+         * @description Whether the server has built the open feed's map tiles, and where to read them. The server builds them after a feed opens, in the background, with tippecanoe; the viewer polls this while `state` is `building` and draws the routes and stops from the tiles once they are `ready`. Any other state means the viewer builds the map itself, as it does without tiles.
+         */
+        get: operations["getMap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/map/{slot_id}/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One of a feed's map files
+         * @description `routes.pmtiles`, `stops.pmtiles` or `routes.json`, as the Mobility Database publishes them. Byte ranges are honoured, which is how a map reads PMTiles. Named by the feed's workdir slot, so a feed opened later never answers for an earlier one's tiles.
+         */
+        get: operations["getMapFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/load": {
         parameters: {
             query?: never;
@@ -1089,6 +1129,20 @@ export interface components {
              */
             stored_bytes?: number | null;
             files: components["schemas"]["FileMetrics"][];
+        };
+        /** @description Whether the open feed's map tiles exist, and where. */
+        MapStatus: {
+            /**
+             * @description `building` while the server works on them; `ready` once both files exist; `unavailable` when this server cannot build tiles (no tippecanoe) or the feed has no routes to draw; `failed` when the build did not finish.
+             * @enum {string}
+             */
+            state: "building" | "ready" | "unavailable" | "failed";
+            /** @description Path of `routes.pmtiles` on this server, when `ready`. */
+            routes: string | null;
+            /** @description Path of `stops.pmtiles` on this server, when `ready`. */
+            stops: string | null;
+            /** @description Why the tiles are `unavailable` or `failed`; empty otherwise. */
+            detail: string;
         };
         /** @description Where a running load has got to. The same shape reports a dataset being prepared elsewhere, which is why a host implementing that path can reuse it rather than inventing its own wording. */
         LoadProgress: {
@@ -1982,6 +2036,66 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["LoadProgress"];
                 };
+            };
+        };
+    };
+    getMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tiles' state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapStatus"];
+                };
+            };
+            409: components["responses"]["NoFeedLoaded"];
+        };
+    };
+    getMapFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot_id: string;
+                file: "routes.pmtiles" | "stops.pmtiles" | "routes.json";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description The range asked for. */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description No such slot, or no such file in it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

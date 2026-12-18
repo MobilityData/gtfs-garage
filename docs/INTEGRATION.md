@@ -524,7 +524,9 @@ knowable in advance.
 `ParquetSource` reads a dataset with DuckDB-WASM over HTTP range requests, so
 the page opens without downloading, unzipping or converting anything. Produce a
 dataset with `gtfs-garage FEED --export DIR`, publish the directory, and point a
-source at it:
+source at it. With tippecanoe installed the export also writes the map tiles to
+`DIR/map/` and names them under `map` in `manifest.json`; pass their URLs as
+`pmtiles`:
 
 ```ts
 import { ParquetSource } from "gtfs-garage-web/parquet";

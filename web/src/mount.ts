@@ -15,7 +15,7 @@ import { applyTheme, clearTheme, type ViewerTheme } from "./theme";
 import type { NetworkColors, NetworkTiles } from "./map/network";
 import { RestSource } from "./sources/rest";
 import type { Dom } from "./dom";
-import type { FeatureCollection, TablesResponse, ViewerSource } from "./sources/types";
+import type { FeatureCollection, MapStatus, TablesResponse, ViewerSource } from "./sources/types";
 import { modeOf, type AppState, createState, type Mode, type View } from "./state";
 import { FeedLoader } from "./ui/feed-loader";
 import { OptionsMenu, showsWorkspace } from "./ui/options-menu";
@@ -42,6 +42,9 @@ import type { TourEditor } from "./quality/editor/editor";
 export type { ViewerParts } from "./markup";
 export type { ThemeMode, ThemeTokens, ViewerTheme } from "./theme";
 export type { NetworkColors, NetworkTiles } from "./map/network";
+
+/** How often the viewer asks whether the server has built the open feed's tiles. */
+const MAP_STATUS_POLL_MS = 1000;
 
 /**
  * What a focus actually put on the map.
@@ -338,6 +341,18 @@ export interface MapHandle {
   /** Draw the network faintly while a tour is open, so only what its steps draw stands out. */
   mute?(on: boolean): void;
   refresh(): Promise<void>;
+  /**
+   * Draw routes and stops from these tiles from now on, or from the source's
+   * GeoJSON with null. For a host whose tiles depend on the feed, such as the
+   * local application, which builds them after a feed opens. Call `refresh`
+   * after.
+   */
+  useTiles?(tiles: NetworkTiles | null): Promise<void>;
+  /**
+   * While `note` is set, draw nothing and show it: the tiles are on their way.
+   * Null draws again from whatever the map has, tiles or the source.
+   */
+  waitForTiles?(note: string | null): void;
   highlight(collection: FeatureCollection, options?: { point?: boolean }): Promise<void>;
   /**
    * Draw only these routes, or null for the whole network.
@@ -1048,6 +1063,45 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
     if (state.view.screen === "quality") void screenPane.show(state.view);
   };
 
+  /**
+   * Draw the feed, from the server's tiles once they exist. A host's own tiles
+   * are fixed for the viewer's life; the local application builds a feed's
+   * after it opens, so until they are ready the map draws from the source and
+   * then switches. A later load abandons the wait.
+   */
+  let mapRun = 0;
+  const drawMap = async (): Promise<void> => {
+    const run = ++mapRun;
+    if (!map) return;
+    if (options.pmtiles || !map.useTiles || !source.mapStatus) return map.refresh();
+    const current = () => run === mapRun && !destroyed;
+    const tilesOf = (status: MapStatus | null): NetworkTiles | null =>
+      status?.state === "ready" && status.routes && status.stops ? { routes: status.routes, stops: status.stops } : null;
+
+    const started = performance.now();
+    const waiting = (): string =>
+      `Building the map for this feed… ${Math.round((performance.now() - started) / 1000)} s. Large feeds take a minute or two.`;
+    let status = await source.mapStatus().catch(() => null);
+    if (!current()) return;
+    map.waitForTiles?.(status?.state === "building" ? waiting() : null);
+    await map.useTiles(tilesOf(status));
+    if (!current()) return;
+    await map.refresh();
+    if (status?.state !== "building") return;
+    while (status?.state === "building") {
+      await new Promise((resolve) => window.setTimeout(resolve, MAP_STATUS_POLL_MS));
+      if (!current()) return;
+      map.waitForTiles?.(waiting());
+      status = await source.mapStatus().catch(() => null);
+    }
+    if (!current()) return;
+    // Ready, or not coming: either way the map draws again, from tiles or the source.
+    map.waitForTiles?.(null);
+    await map.useTiles(tilesOf(status));
+    if (!current()) return;
+    await map.refresh();
+  };
+
   const onFeedLoaded = (data: TablesResponse, clientMs?: number, restoreFromUrl = false): void => {
     feedLoader?.close();
     dom.el("source-label").textContent = data.source;
@@ -1066,7 +1120,7 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
     state.routeShapes.clear();
 
     drawSidebar();
-    void map?.refresh().catch((error) => console.error("Map layers failed to load:", error));
+    void drawMap().catch((error) => console.error("Map layers failed to load:", error));
 
     const initial = initialView(
       data.tables,

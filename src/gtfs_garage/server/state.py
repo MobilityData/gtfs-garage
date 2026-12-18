@@ -16,12 +16,13 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from gtfs_garage import __version__
 from gtfs_garage.quality import demos
 from gtfs_garage_core.feed import FeedStats, GtfsFeed, GtfsLoadError
+from gtfs_garage_core.tiles import MapTiles, find_tippecanoe, read_map
 from gtfs_garage_core.workspace import DEMO_KIND, FeedSlot, Workspace
 
 DOWNLOAD_TIMEOUT_SECONDS = 60
@@ -106,6 +107,44 @@ class LoadProgress:
     running: bool = False
 
 
+# Where a slot keeps its map tiles, beside its Parquet.
+MAP_FOLDER = "map"
+
+MAP_BUILDING = "building"
+MAP_READY = "ready"
+MAP_UNAVAILABLE = "unavailable"
+MAP_FAILED = "failed"
+
+
+@dataclass
+class MapJob:
+    """The open feed's map tiles: being built, built, or why not."""
+
+    slot_id: str
+    state: str
+    detail: str = ""
+    tiles: MapTiles | None = None
+    cancel: threading.Event = field(default_factory=threading.Event)
+    thread: threading.Thread | None = None
+    # The cursor the build queries through, so cancelling can interrupt a query.
+    cursor: object | None = None
+
+    def stop(self) -> None:
+        """Cancel the build and wait for it to let go of its feed."""
+        self.cancel.set()
+        if self.cursor is not None:
+            try:
+                self.cursor.interrupt()
+            except Exception:
+                pass
+        if self.thread is not None and self.thread is not threading.current_thread():
+            self.thread.join(timeout=30)
+
+
+def map_dir(slot: FeedSlot) -> Path:
+    return slot.root / MAP_FOLDER
+
+
 class FeedRegistry:
     def __init__(self, optimise: bool = True, workspace: Workspace | None = None) -> None:
         self._feed: GtfsFeed | None = None
@@ -133,6 +172,7 @@ class FeedRegistry:
         # cursors would be pulled out from under them mid-query.
         self._readers = 0
         self._retired: list[tuple[GtfsFeed, int]] = []
+        self._map: MapJob | None = None
 
     @property
     def source(self) -> str:
@@ -232,6 +272,10 @@ class FeedRegistry:
         )
         self._set_progress(PHASE_SUMMARISE)
         self.workspace.record(slot, shown, kind, len(feed.tables))
+        # Only now that the new feed opened: a load that fails keeps the old
+        # feed, and its tiles. Stopped before the swap because the build holds
+        # the old feed open, which would keep its slot from being removed.
+        self._stop_map()
 
         with self._lock:
             self.last_load = FeedRecord(
@@ -254,7 +298,66 @@ class FeedRegistry:
         # counted as the newest and the oldest is what goes. A feed an own
         # demo is made of is kept like an open one.
         self.workspace.enforce_retention(self.held_slots() | demos.protected_feeds(self.workspace))
+        self._start_map(feed, slot)
         return feed
+
+    def _start_map(self, feed: GtfsFeed, slot: FeedSlot) -> None:
+        """Build the feed's map tiles in the background, or say why there will be none.
+
+        In the background because a national feed takes a minute or more, and
+        the feed is browsable meanwhile. Tiles already in the slot - a feed
+        reopened from the workdir - are used as they are.
+        """
+        directory = map_dir(slot)
+        existing = read_map(directory)
+        if existing is not None:
+            self._map = self._finished(MapJob(slot.id, MAP_BUILDING), existing)
+            return
+        if find_tippecanoe() is None:
+            self._map = MapJob(slot.id, MAP_UNAVAILABLE, "tippecanoe is not installed.")
+            return
+        job = MapJob(slot.id, MAP_BUILDING, cursor=feed.cursor())
+        job.thread = threading.Thread(target=self._build_map, args=(feed, job, directory), daemon=True)
+        self._map = job
+        job.thread.start()
+
+    def _build_map(self, feed: GtfsFeed, job: MapJob, directory: Path) -> None:
+        replaced = "Another feed was opened before the map was built."
+        try:
+            # Held like a request holds it, so a load replacing this feed
+            # mid-build does not close it under the build.
+            with self.serving() as served:
+                if served.feed is not feed:
+                    job.state, job.detail = MAP_FAILED, replaced
+                    return
+                tiles = feed.build_map(directory, cancel=job.cancel, con=job.cursor)
+            self._finished(job, tiles)
+        except Exception as exc:  # the map is extra: a failure leaves the feed browsable
+            job.state, job.detail = MAP_FAILED, replaced if job.cancel.is_set() else str(exc)[:500]
+        finally:
+            try:
+                job.cursor.close()
+            except Exception:
+                pass
+
+    @staticmethod
+    def _finished(job: MapJob, tiles: MapTiles) -> MapJob:
+        job.tiles = tiles
+        if tiles.routes and tiles.stops:
+            job.state = MAP_READY
+        else:
+            job.state, job.detail = MAP_UNAVAILABLE, "The feed has no routes or stops to draw as tiles."
+        return job
+
+    def map_status(self) -> MapJob:
+        """The tiles of the feed being served."""
+        record = self.last_load
+        job = self._map
+        if record is None:
+            raise NoFeedLoadedError()
+        if job is None or job.slot_id != record.slot_id:
+            return MapJob(record.slot_id or "", MAP_UNAVAILABLE, "No map tiles for this feed.")
+        return job
 
     def reopen(self, slot_id: str) -> GtfsFeed:
         """Serve a feed already in the workspace, from the Parquet it became.
@@ -414,7 +517,13 @@ class FeedRegistry:
         self._pending_slot = self.workspace.slot(label)
         return self._pending_slot.source_dir
 
+    def _stop_map(self) -> None:
+        if self._map is not None:
+            self._map.stop()
+
     def close(self) -> None:
+        # First, so tippecanoe is not left writing into a workspace being removed.
+        self._stop_map()
         for retired, _ in self._retired:
             retired.close()
         self._retired.clear()

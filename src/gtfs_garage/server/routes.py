@@ -47,6 +47,7 @@ from gtfs_garage_gen.models.save_guide_request import SaveGuideRequest
 from gtfs_garage_gen.models.saved_guide import SavedGuide
 from gtfs_garage_gen.models.saved_guide_list_response import SavedGuideListResponse
 from gtfs_garage_gen.models.load_progress import LoadProgress
+from gtfs_garage_gen.models.map_status import MapStatus
 from gtfs_garage_gen.models.overview_response import OverviewResponse
 from gtfs_garage_gen.models.page_response import PageResponse
 from gtfs_garage_gen.models.route_detail_response import RouteDetailResponse
@@ -56,7 +57,7 @@ from gtfs_garage_gen.models.startup_feed_request import StartupFeedRequest
 from gtfs_garage_gen.models.tables_response import TablesResponse
 from gtfs_garage_gen.models.workspace_response import WorkspaceResponse
 from gtfs_garage.server.demo_feeds import UnknownDemoError
-from gtfs_garage.server.state import FeedRecord, FeedRegistry, NoFeedLoadedError
+from gtfs_garage.server.state import MAP_READY, FeedRecord, FeedRegistry, NoFeedLoadedError, map_dir
 from gtfs_garage.server.validation import ValidationBusy, ValidationService, ValidationUnavailable
 from gtfs_garage_gen.models.validation_job import ValidationJob
 from gtfs_garage_gen.models.validation_run_list import ValidationRunList
@@ -534,6 +535,43 @@ def load_feed(
     payload = _tables_payload(registry)
     registry.finish_load()
     return payload
+
+
+# The files a slot's map folder may serve, and what each is served as.
+MAP_FILES = {
+    "routes.pmtiles": "application/octet-stream",
+    "stops.pmtiles": "application/octet-stream",
+    "routes.json": "application/json",
+}
+
+
+@router.get("/map", response_model=MapStatus)
+def map_status(request: Request) -> dict[str, Any]:
+    """Whether the open feed's tiles are built, and where to read them."""
+    try:
+        job = _registry(request).map_status()
+    except NoFeedLoadedError:
+        raise HTTPException(status_code=409, detail="No GTFS feed loaded yet.")
+    ready = job.state == MAP_READY and job.tiles is not None
+    # Beside this path, so a demo's status points at the demo's files.
+    base = f"{request.url.path.rstrip('/')}/{job.slot_id}"
+    return {
+        "state": job.state,
+        "routes": f"{base}/{job.tiles.routes}" if ready else None,
+        "stops": f"{base}/{job.tiles.stops}" if ready else None,
+        "detail": job.detail,
+    }
+
+
+@router.get("/map/{slot_id}/{file}")
+def map_file(request: Request, slot_id: str, file: str) -> FileResponse:
+    """One of a feed's map files. FileResponse answers byte ranges, which PMTiles reads by."""
+    media_type = MAP_FILES.get(file)
+    slot = _registry(request).workspace.existing(slot_id) if media_type else None
+    path = map_dir(slot) / file if slot is not None else None
+    if path is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="No such map file.")
+    return FileResponse(path, media_type=media_type)
 
 
 @router.get("/load/progress", response_model=LoadProgress)

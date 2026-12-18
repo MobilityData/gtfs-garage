@@ -44,7 +44,8 @@ def test_the_installed_core_requires_no_web_framework():
 def test_the_two_packages_are_released_in_lockstep():
     app = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     pins = [r for r in app["project"]["dependencies"] if _name(r) == "gtfs-garage-core"]
-    assert pins == [f"gtfs-garage-core=={gtfs_garage_core.__version__}"]
+    # With the map extra: the local app builds each feed's map tiles.
+    assert pins == [f"gtfs-garage-core[map]=={gtfs_garage_core.__version__}"]
     assert gtfs_garage.__version__ == gtfs_garage_core.__version__
 
 

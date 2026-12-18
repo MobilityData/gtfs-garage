@@ -30,8 +30,8 @@ const MAP_VISIBLE_KEY = "gtfs-garage.map-visible";
  * within a second even on a feed whose shapes take half a minute. */
 /** How many routes, and shapes, a tile-mode focus is framed on at most. */
 const FRAME_ROUTE_LIMIT = 50;
-/** Trip rows read to find those routes' shapes. */
-const FRAME_TRIP_ROWS = 2000;
+/** Trip rows read to find those routes' shapes: one page, the most the API serves. */
+const FRAME_TRIP_ROWS = 500;
 
 const LAYER_ORDER: GeoJsonKind[] = ["routes", "locations", "stops", "shapes"];
 
@@ -48,7 +48,7 @@ const MUTED_OPACITY = 0.3;
 
 export class MapController {
   private readonly map: any;
-  private readonly ready: Promise<void>;
+  private ready: Promise<void>;
 
   /**
    * A vector basemap has to be fetched before the map is constructed, and
@@ -83,7 +83,7 @@ export class MapController {
     ]);
     // Fetched like MapLibre, and only for a host that has tiles to read.
     if (tiles) await registerPmtiles(maplibregl);
-    return new MapController(maplibregl, dom, state, source, style, tiles, colors);
+    return new MapController(maplibregl, dom, state, source, style, tiles, colors, spec);
   }
 
   /** Cancels an in-flight refresh when a new feed arrives mid-draw. */
@@ -145,8 +145,9 @@ export class MapController {
     private readonly state: AppState,
     private readonly source: ViewerSource,
     style: Record<string, unknown>,
-    private readonly tiles: NetworkTiles | null,
+    private tiles: NetworkTiles | null,
     private readonly colors: NetworkColors,
+    private readonly basemap: ReturnType<typeof resolveBasemap>,
   ) {
     this.map = new maplibregl.Map({
       // The element itself, not an id: the viewer builds its own markup and
@@ -170,16 +171,38 @@ export class MapController {
     this.map.on("mouseout", () => this.hover(null));
     this.map.on("click", (event: any) => this.click(event));
 
-    // Resolves once the style object exists, which does not require a paint.
-    this.ready = new Promise((resolve) => {
+    this.ready = this.styleReady();
+
+    this.dom.el("toggle-map-btn").addEventListener("click", () => this.setVisible(!this.isVisible()));
+  }
+
+  /** Resolves once the style object exists, which does not require a paint. */
+  private styleReady(): Promise<void> {
+    return new Promise((resolve) => {
       const poll = () => {
         if (this.map.getSource("stops")) resolve();
         else window.setTimeout(poll, 50);
       };
       poll();
     });
+  }
 
-    this.dom.el("toggle-map-btn").addEventListener("click", () => this.setVisible(!this.isVisible()));
+  /**
+   * See `MapHandle.useTiles`. The routes and stops sources change type, which
+   * MapLibre cannot do in place, so the style is rebuilt; the caller redraws.
+   */
+  async useTiles(tiles: NetworkTiles | null): Promise<void> {
+    if (tiles?.routes === this.tiles?.routes && tiles?.stops === this.tiles?.stops) return;
+    await this.ready;
+    if (tiles) await registerPmtiles(this.maplibregl);
+    const style = await buildStyle(this.basemap, { tiles, colors: this.colors });
+    this.drawing?.abort();
+    this.tiles = tiles;
+    this.framedTiles = false;
+    this.state.mapDataLoaded = false;
+    this.map.setStyle(style as MapLibre.StyleSpecification, { diff: false });
+    this.ready = this.styleReady();
+    await this.ready;
   }
 
   /**
@@ -860,6 +883,19 @@ export class MapController {
 
   private framedTiles = false;
 
+  /** Set while the host is having tiles built: nothing is drawn until they come. */
+  private tilesPending: string | null = null;
+
+  /** See `MapHandle.waitForTiles`. */
+  waitForTiles(note: string | null): void {
+    this.tilesPending = note;
+    this.dom.el("map-busy").hidden = note === null;
+    if (note === null) return;
+    this.dom.el("map-busy-text").textContent = note;
+    this.drawing?.abort();
+    this.showProgress("");
+  }
+
   /** Names the layers the server had to reduce, once everything is drawn. */
   private simplificationNote(): string {
     const reduced = [...this.simplifiedLayers.keys()].map((kind) => LAYER_NOUNS[kind]);
@@ -897,6 +933,12 @@ export class MapController {
     this.stopFeatures = { type: "FeatureCollection", features: [] };
 
     for (const id of SOURCE_IDS) await this.setSourceData(id, EMPTY_FEATURE_COLLECTION);
+    // Streaming a national feed's every stop would take longer than the tiles,
+    // and compete with their build. Left unloaded, so the tiles draw it.
+    if (this.tilesPending !== null) {
+      if (this.drawing === controller) this.drawing = null;
+      return;
+    }
 
     try {
       // Routes and stops come from the tiles, and the unrouted shapes are not
