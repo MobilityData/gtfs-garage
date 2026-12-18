@@ -24,6 +24,11 @@ export class QualityStore {
     return this.current;
   }
 
+  /** The feed the report is for. */
+  feedName(): string {
+    return this.feed;
+  }
+
   /** The file the report was read from, for the screen to say. */
   fileName(): string {
     return this.name;

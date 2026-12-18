@@ -172,6 +172,39 @@ describe("Navigator with a private back stack", () => {
     expect(seen[seen.length - 1].params).toBeUndefined();
   });
 
+  /**
+   * A tour step is a view with `assist`. Coming back to a mode returns to
+   * where the reader was, but not to the step: that would restart a tour they
+   * left. Back still reopens it, because the entry is still in the stack.
+   */
+  it("switches back to a mode without the walkthrough step it was on", () => {
+    const { navigator, seen } = harness(["quality"]);
+    const assist = { code: "some_notice", sample: 0, step: 1 };
+    navigator.reset({ table: "routes", filters: [], page: 2, assist }, "feed-1");
+
+    navigator.showScreen("quality");
+    navigator.switchMode("files");
+
+    const back = seen[seen.length - 1];
+    expect(back).toMatchObject({ table: "routes", page: 2 });
+    expect(back.assist).toBeUndefined();
+
+    navigator.back();
+    navigator.back();
+    expect(seen[seen.length - 1].assist).toEqual(assist);
+  });
+
+  it("drops the step from a remembered screen too", () => {
+    const { navigator, seen } = harness(["timetable"]);
+    navigator.reset({ table: "", filters: [], page: 1, screen: "timetable", argument: "R1", assist: { code: "n", sample: 0, step: 0 } }, "feed-1");
+
+    navigator.selectTable("agency");
+    navigator.switchMode("explore");
+
+    expect(seen[seen.length - 1]).toMatchObject({ screen: "timetable", argument: "R1" });
+    expect(seen[seen.length - 1].assist).toBeUndefined();
+  });
+
   it("offers no initial view, leaving the host's URL to the host", () => {
     const { navigator } = harness();
     expect(navigator.fromLocation()).toBeNull();

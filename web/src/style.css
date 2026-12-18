@@ -1828,7 +1828,10 @@
 .gtfs-viewer .assistant-progress { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 11px; }
 .gtfs-viewer .assistant-content { overflow-y: auto; min-height: 0; flex: 0 1 auto; }
 .gtfs-viewer .assistant-content:empty { display: none; }
-.gtfs-viewer .assistant-foot { display: flex; align-items: center; gap: 6px; }
+.gtfs-viewer .assistant-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* The way out, quieter than the way on: a text button at the start of the foot. */
+.gtfs-viewer .assistant-end { border: 0; background: none; padding: 2px 4px; color: var(--muted); font-size: 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.gtfs-viewer .assistant-end:hover { color: var(--text); }
 .gtfs-viewer .assistant-sample { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; }
 .gtfs-viewer .assistant-sample button { padding: 0 6px; }
 .gtfs-viewer .assistant-dots { display: flex; gap: 6px; padding-top: 4px; }
