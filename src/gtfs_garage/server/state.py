@@ -22,7 +22,7 @@ from pathlib import Path
 from gtfs_garage import __version__
 from gtfs_garage.quality import demos
 from gtfs_garage_core.feed import FeedStats, GtfsFeed, GtfsLoadError
-from gtfs_garage_core.tiles import MapTiles, find_tippecanoe, read_map
+from gtfs_garage_core.tiles import MapTiles, StopSpread, find_tippecanoe, read_map
 from gtfs_garage_core.workspace import DEMO_KIND, FeedSlot, Workspace
 
 DOWNLOAD_TIMEOUT_SECONDS = 60
@@ -124,6 +124,9 @@ class MapJob:
     state: str
     detail: str = ""
     tiles: MapTiles | None = None
+    # Where the stops are, for framing the map and listing far stops; set with
+    # the tiles, or on its own when there will be none.
+    spread: StopSpread | None = None
     cancel: threading.Event = field(default_factory=threading.Event)
     thread: threading.Thread | None = None
     # The cursor the build queries through, so cancelling can interrupt a query.
@@ -315,6 +318,12 @@ class FeedRegistry:
             return
         if find_tippecanoe() is None:
             self._map = MapJob(slot.id, MAP_UNAVAILABLE, "tippecanoe is not installed.")
+            # The map draws from the feed instead, and still frames on the stops
+            # and hides the far ones. A fraction of a second on a national feed.
+            try:
+                self._map.spread = feed.stop_spread()
+            except Exception:
+                pass
             return
         job = MapJob(slot.id, MAP_BUILDING, cursor=feed.cursor())
         job.thread = threading.Thread(target=self._build_map, args=(feed, job, directory), daemon=True)
@@ -343,6 +352,7 @@ class FeedRegistry:
     @staticmethod
     def _finished(job: MapJob, tiles: MapTiles) -> MapJob:
         job.tiles = tiles
+        job.spread = tiles.spread
         if tiles.routes and tiles.stops:
             job.state = MAP_READY
         else:

@@ -271,9 +271,27 @@ export interface NetworkSelection {
   hideRoutes?: string[];
   /** Only these stops are drawn; null draws all of them. */
   onlyStops?: string[] | null;
+  /**
+   * Hide the stops far from the rest: those the tiles flag `far`, and these
+   * ids, for GeoJSON stops that carry no flag. Null shows them.
+   */
+  hiddenFarStops?: string[] | null;
+  /** Stops drawn even when far ones are hidden: one the reader picked on its own. */
+  shownStops?: string[];
 }
 
 const anyOf = (items: unknown[]): unknown => (items.length ? ["any", ...items] : false);
+
+/** Which stops `hiddenFarStops` leaves drawn, or null for all of them. */
+function farStopFilter(selection: NetworkSelection): unknown {
+  const hidden = selection.hiddenFarStops;
+  if (!hidden) return null;
+  const keep: unknown[] = [["!=", ["get", "far"], true]];
+  if (hidden.length) keep.push(["!", ["in", ["get", "stop_id"], ["literal", hidden]]]);
+  const near = keep.length === 1 ? keep[0] : ["all", ...keep];
+  const always = [...(selection.shownStops ?? []), ...(selection.clickedStopId ? [selection.clickedStopId] : [])];
+  return always.length ? ["any", near, ["in", ["get", "stop_id"], ["literal", always]]] : near;
+}
 
 /** The filter each layer takes for `selection`; null means no filter. */
 export function networkFilters(selection: NetworkSelection): Record<NetworkLayerId, unknown> {
@@ -297,14 +315,17 @@ export function networkFilters(selection: NetworkSelection): Record<NetworkLayer
   const outer = anyOf([...pickedStops, ...servedRoutes]);
   const onlyStops = selection.onlyStops ? ["in", ["get", "stop_id"], ["literal", selection.onlyStops]] : null;
 
+  const shown = farStopFilter(selection);
+  const withFar = (filter: unknown): unknown => (shown === null ? filter : filter === null ? shown : ["all", filter, shown]);
+
   return {
     "routes-white": only,
     routes: only,
     "routes-white-highlight": routeHighlight,
-    stops: onlyStops,
+    stops: withFar(onlyStops),
     "routes-highlight": routeHighlight,
-    "stops-highlight": stopHighlight,
-    "stops-highlight-outer": outer,
-    "stops-index": null,
+    "stops-highlight": withFar(stopHighlight),
+    "stops-highlight-outer": withFar(outer),
+    "stops-index": withFar(null),
   };
 }

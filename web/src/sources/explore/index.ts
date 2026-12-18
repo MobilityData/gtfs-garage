@@ -446,7 +446,8 @@ export function createExplore(run: Run, catalogue: Catalogue): Explore {
             .map(([hour, trips]) => ({ hour, trips })),
         },
         weekdays: weekdayProfile(days),
-        service_patterns: servicePatterns(days).filter((pattern) => pattern.trips),
+        // Grouped by the route's own services; odd days are kept apart instead.
+        service_patterns: servicePatterns(days, { oddDaysApart: true }).filter((pattern) => pattern.trips),
         first_date: running.length ? running[0].service_date : null,
         last_date: running.length ? running[running.length - 1].service_date : null,
         days_running: running.length,

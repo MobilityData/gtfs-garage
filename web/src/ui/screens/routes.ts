@@ -153,9 +153,12 @@ export function renderRouteList(listing: RouteListing, context: ScreenContext): 
 
     // What the list is showing, on the map beside it - after the facets and
     // the search, so narrowing the list narrows the map with it. Nothing
-    // matching leaves the network drawn rather than an empty map.
+    // matching leaves the network drawn rather than an empty map, and so does
+    // a list narrowed by nothing: the network is that list, and a chip saying
+    // "N routes" would read as a selection nobody made.
+    const narrowedBy = Boolean(needle || Object.keys(filters).length || context.date);
     void context.focusRoutes?.(
-      matching.length && matching.length <= FOCUS_LIMIT ? matching.map((route) => route.route_id) : null,
+      narrowedBy && matching.length && matching.length <= FOCUS_LIMIT ? matching.map((route) => route.route_id) : null,
       { isolate: true },
     );
 

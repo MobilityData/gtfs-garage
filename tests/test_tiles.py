@@ -299,3 +299,114 @@ def test_leaves_stops_with_impossible_coordinates_off_the_map(tmp_path):
     # The trip's line is drawn through the stops that are left.
     line = decode(tmp_path / "map" / "routes.pmtiles")[0]["geometry"]["coordinates"]
     assert all(-90 <= lat <= 90 and (lat, lon) != (0, 0) for lon, lat in line)
+
+
+def _far_feed(source: Path, shape: bool = False) -> None:
+    """The grid feed plus a stop mistyped into the Pacific and a real one in New York."""
+    _grid_feed(source, [("FAR", 45.5, -173.6), ("NYC", 40.71, -74.0)])
+    if shape:
+        points = [(45.40 + i * 0.01, -73.60 + i * 0.01) for i in range(30)]
+        points.insert(15, (45.55, -173.45))
+        (source / "shapes.txt").write_text(
+            "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\n"
+            + "".join(f"S1,{lat},{lon},{n}\n" for n, (lat, lon) in enumerate(points))
+        )
+        (source / "trips.txt").write_text("route_id,service_id,trip_id,shape_id\nR2,S1,T1,S1\n")
+
+
+def _build(source: Path, destination: Path):
+    feed = GtfsFeed(source)
+    try:
+        return build_map(feed.con, feed.tables, destination)
+    finally:
+        feed.close()
+
+
+@needs_tippecanoe
+def test_flags_stops_far_from_the_rest_and_frames_on_the_others(tmp_path):
+    _far_feed(tmp_path / "feed")
+    built = _build(tmp_path / "feed", tmp_path / "map")
+
+    stops = {f["properties"]["stop_id"]: f["properties"] for f in decode(tmp_path / "map" / "stops.pmtiles")}
+    # Still in the tiles, for a map to show on request; flagged, and only it.
+    assert stops["FAR"]["far"] is True
+    assert "far" not in stops["NYC"] and "far" not in stops["G0"]
+    assert built.spread.far_stop_count == 1
+    assert built.spread.far_stops == [{"stop_id": "FAR", "stop_name": "FAR", "lat": 45.5, "lon": -173.6}]
+    west, south, east, north = built.spread.bounds
+    assert (west, south) == (-74.0, 40.71) and east < -73 and north < 46
+    # The trip's line runs through its stops but not the far one.
+    line = decode(tmp_path / "map" / "routes.pmtiles")[0]["geometry"]["coordinates"]
+    assert all(lon > -80 for lon, _ in line)
+
+
+@needs_tippecanoe
+def test_a_shape_point_far_from_every_stop_is_left_out_of_its_line(tmp_path):
+    _far_feed(tmp_path / "feed", shape=True)
+    built = _build(tmp_path / "feed", tmp_path / "map")
+
+    line = decode(tmp_path / "map" / "routes.pmtiles")[0]["geometry"]["coordinates"]
+    assert all(lon > -80 for lon, _ in line)
+    assert built.far_shape_points == 1 and built.dropped_shape_points == 0
+
+
+@needs_tippecanoe
+def test_the_spread_is_kept_with_the_tiles(tmp_path):
+    _far_feed(tmp_path / "feed")
+    built = _build(tmp_path / "feed", tmp_path / "map")
+    again = _build(tmp_path / "feed", tmp_path / "map")
+    assert again.reused and again.spread == built.spread
+
+
+def test_a_small_feed_has_no_far_stops(tmp_path):
+    source = tmp_path / "feed"
+    shutil.copytree(DATA / "mini-gtfs", source)
+    with (source / "stops.txt").open("a") as stops:
+        stops.write("AWAY,Away,-33.86,151.21,0,,\n")
+    feed = GtfsFeed(source)
+    try:
+        spread = feed.stop_spread()
+    finally:
+        feed.close()
+    assert spread.far_stop_count == 0 and spread.far_stops == []
+    assert spread.bounds[2] == 151.21
+
+
+def _map_status(client) -> dict:
+    import time
+
+    status = client.get("/api/map").json()
+    deadline = time.monotonic() + 30
+    while status["state"] == "building" and time.monotonic() < deadline:
+        time.sleep(0.1)
+        status = client.get("/api/map").json()
+    return status
+
+
+@needs_tippecanoe
+def test_the_map_status_names_the_far_stops(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from gtfs_garage.server.app import create_app
+
+    _far_feed(tmp_path / "feed")
+    with TestClient(create_app(str(tmp_path / "feed"), workdir=str(tmp_path / "work"))) as client:
+        status = _map_status(client)
+    assert status["state"] == "ready", status
+    assert status["spread"]["far_stop_count"] == 1
+    assert status["spread"]["far_stops"][0]["stop_id"] == "FAR"
+    assert status["spread"]["bounds"][0] == -74.0
+
+
+def test_without_tippecanoe_the_map_status_still_names_the_far_stops(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from gtfs_garage.server import state
+    from gtfs_garage.server.app import create_app
+
+    monkeypatch.setattr(state, "find_tippecanoe", lambda: None)
+    _far_feed(tmp_path / "feed")
+    with TestClient(create_app(str(tmp_path / "feed"), workdir=str(tmp_path / "work"))) as client:
+        status = client.get("/api/map").json()
+    assert status["state"] == "unavailable"
+    assert [stop["stop_id"] for stop in status["spread"]["far_stops"]] == ["FAR"]

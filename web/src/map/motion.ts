@@ -32,7 +32,12 @@ export interface Schedule {
 
 const samePlace = (a: [number, number], b: [number, number]) => a[0] === b[0] && a[1] === b[1];
 
-export function schedule(motion: MapMotion): Schedule {
+/**
+ * `minLegMs` overrides the glimpse rule, for a motion whose legs are the many
+ * short pieces of a shape rather than the jumps between a tour's stops.
+ */
+export function schedule(motion: MapMotion, options: { minLegMs?: number } = {}): Schedule {
+  const minLeg = options.minLegMs ?? MIN_LEG_MS;
   const path = motion.path;
   const moving: number[] = [];
   for (let i = 0; i + 1 < path.length; i += 1) {
@@ -46,7 +51,7 @@ export function schedule(motion: MapMotion): Schedule {
   for (let i = 0; i + 1 < path.length; i += 1) {
     const length = samePlace(path[i].at, path[i + 1].at)
       ? PAUSE_MS
-      : Math.max(MIN_LEG_MS, Math.max(0, path[i + 1].time - path[i].time) * scale);
+      : Math.max(minLeg, Math.max(0, path[i + 1].time - path[i].time) * scale);
     legs.push({ from: i, start: at, end: at + length });
     at += length;
   }

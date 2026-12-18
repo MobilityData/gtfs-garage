@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { BASEMAPS } from "./basemap";
-import { buildStyle, routeLineColor, SOURCE_IDS } from "./layers";
+import { buildStyle, routeLineColor, SOURCE_IDS, TOOL_SOURCE_IDS } from "./layers";
 
 type Style = { sources: Record<string, any>; layers: { id: string; source?: string }[] };
 
@@ -30,8 +30,18 @@ describe("buildStyle", () => {
   it("puts a raster basemap underneath the feed's layers", async () => {
     const style = (await buildStyle(BASEMAPS.esri)) as Style;
     expect(style.layers[0].id).toBe("basemap");
-    // The assistant's annotations go on top of everything, the highlight under them.
-    expect(style.layers.at(-1)?.id).toBe("annotation-point");
+    // What the reader measures goes on top of everything, the assistant's
+    // annotations under it and the highlight under them.
+    const ids = style.layers.map((l) => l.id);
+    expect(ids.slice(-2)).toEqual(["measure-line", "measure-point"]);
+    expect(ids.indexOf("annotation-point")).toBeGreaterThan(ids.indexOf("highlight-point"));
+    expect(ids.indexOf("follow-stops")).toBeLessThan(ids.indexOf("annotation-line"));
+  });
+
+  it("declares the tools' sources, which a redraw of the feed leaves alone", async () => {
+    const style = (await buildStyle(BASEMAPS.none)) as Style;
+    for (const id of TOOL_SOURCE_IDS) expect(style.sources[id]).toBeDefined();
+    expect(SOURCE_IDS).not.toContain("measure");
   });
 
   it("draws the flex zones beneath the lines", async () => {

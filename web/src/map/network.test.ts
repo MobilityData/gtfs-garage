@@ -1,3 +1,4 @@
+import { featureFilter } from "@maplibre/maplibre-gl-style-spec";
 import { describe, expect, it } from "vitest";
 
 import { BASEMAPS } from "./basemap";
@@ -108,5 +109,48 @@ describe("colours", () => {
     expect(expression).toContain(DEFAULT_NETWORK_COLORS.casingAlt);
     expect(JSON.stringify(expression)).not.toContain("nope");
     expect(stopColor({}, DEFAULT_NETWORK_COLORS)).toBe("#888");
+  });
+});
+
+describe("networkFilters with far stops hidden", () => {
+  const base = { routeIds: [], hoverIds: [] };
+  // Evaluated as MapLibre evaluates them, on point features.
+  const drawn = (filter: unknown, properties: Record<string, unknown>): boolean =>
+    filter === null ||
+    featureFilter(filter as never).filter({ zoom: 14 }, { type: 1, properties, geometry: [] } as never);
+  const near = { stop_id: "S1" };
+  const flagged = { stop_id: "FAR", far: true };
+  const listed = { stop_id: "GEO" };
+
+  it("shows every stop when the far ones are shown", () => {
+    const filters = networkFilters({ ...base, hiddenFarStops: null });
+    expect(filters.stops).toBeNull();
+  });
+
+  it("hides stops the tiles flag and those listed by id, on every stop layer", () => {
+    const filters = networkFilters({ ...base, hiddenFarStops: ["GEO"] });
+    for (const layer of ["stops", "stops-index"] as const) {
+      expect(drawn(filters[layer], near)).toBe(true);
+      expect(drawn(filters[layer], flagged)).toBe(false);
+      expect(drawn(filters[layer], listed)).toBe(false);
+    }
+    const highlighted = networkFilters({ ...base, routeIds: ["A"], hiddenFarStops: [] });
+    expect(drawn(highlighted["stops-highlight"], { ...flagged, route_ids: '["A"]' })).toBe(false);
+    expect(drawn(highlighted["stops-highlight"], { ...near, route_ids: '["A"]' })).toBe(true);
+  });
+
+  it("draws a far stop picked on its own or clicked", () => {
+    const picked = networkFilters({ ...base, stopIds: ["FAR"], shownStops: ["FAR"], hiddenFarStops: [] });
+    expect(drawn(picked.stops, flagged)).toBe(true);
+    expect(drawn(picked["stops-highlight"], flagged)).toBe(true);
+    const clicked = networkFilters({ ...base, clickedStopId: "FAR", hiddenFarStops: [] });
+    expect(drawn(clicked.stops, flagged)).toBe(true);
+  });
+
+  it("keeps a far stop hidden among a route's stops", () => {
+    const route = networkFilters({ ...base, stopIds: ["S1", "FAR"], onlyStops: ["S1", "FAR"], hiddenFarStops: [] });
+    expect(drawn(route.stops, flagged)).toBe(false);
+    expect(drawn(route.stops, near)).toBe(true);
+    expect(drawn(route["stops-highlight"], flagged)).toBe(false);
   });
 });

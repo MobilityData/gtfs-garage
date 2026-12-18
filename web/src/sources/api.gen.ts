@@ -1143,6 +1143,24 @@ export interface components {
             stops: string | null;
             /** @description Why the tiles are `unavailable` or `failed`; empty otherwise. */
             detail: string;
+            spread?: components["schemas"]["StopSpread"];
+        };
+        /** @description Where the feed's stops are. A stop is far from the rest when no other stop is within about 500 km, which is what a mistyped coordinate looks like; the map hides those by default and frames on the others. Null until the server has read the stops. */
+        StopSpread: {
+            /** @description [west, south, east, north] of the stops not far from the rest; null with no placeable stops. */
+            bounds: number[] | null;
+            /** @description How many stops are far from the rest. */
+            far_stop_count: number;
+            /** @description The far stops, by id, at most 100. */
+            far_stops: components["schemas"]["FarStop"][];
+        } | null;
+        FarStop: {
+            stop_id: string;
+            stop_name: string;
+            /** Format: double */
+            lat: number;
+            /** Format: double */
+            lon: number;
         };
         /** @description Where a running load has got to. The same shape reports a dataset being prepared elsewhere, which is why a host implementing that path can reuse it rather than inventing its own wording. */
         LoadProgress: {

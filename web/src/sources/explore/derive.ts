@@ -81,13 +81,34 @@ export function patternName(dates: string[], weekdays: Map<number, number>, serv
 }
 
 /**
+ * Keys of (services, weekday) where that weekday is rare for those services:
+ * met at most a quarter as often as their most common weekday. The Friday a
+ * Sunday service ran on, a holiday Monday - a day of another kind.
+ */
+function oddWeekdays(days: CalendarDay[]): Set<string> {
+  const counts = new Map<string, Map<number, number>>();
+  for (const day of days) {
+    const key = JSON.stringify(day.services);
+    const weekdays = counts.get(key) ?? new Map<number, number>();
+    weekdays.set(day.weekday, (weekdays.get(day.weekday) ?? 0) + 1);
+    counts.set(key, weekdays);
+  }
+  const odd = new Set<string>();
+  for (const [key, weekdays] of counts) {
+    const most = Math.max(...weekdays.values());
+    for (const [weekday, n] of weekdays) if (n * 4 <= most) odd.add(`${key}#${weekday}`);
+  }
+  return odd;
+}
+
+/**
  * Dates grouped by the exact set of services running on them.
  *
  * The transformation that makes a calendar legible: a feed with fourteen
  * service ids usually has four or five genuinely different days in it, and
  * every date is one of them.
  */
-export function servicePatterns(days: CalendarDay[]): ServicePattern[] {
+export function servicePatterns(days: CalendarDay[], options: { oddDaysApart?: boolean } = {}): ServicePattern[] {
   interface Group {
     services: string[];
     dates: string[];
@@ -96,11 +117,13 @@ export function servicePatterns(days: CalendarDay[]): ServicePattern[] {
     routes: number;
   }
   const groups = new Map<string, Group>();
+  const odd = options.oddDaysApart ? oddWeekdays(days) : new Set<string>();
 
   for (const day of days) {
     // JSON rather than a join on a separator: a service_id is any UTF-8 string,
     // and one containing the separator would merge two distinct groups.
-    const key = JSON.stringify(day.services);
+    const services = JSON.stringify(day.services);
+    const key = odd.has(`${services}#${day.weekday}`) ? `${services}#${day.weekday}` : services;
     let group = groups.get(key);
     if (!group) {
       group = { services: [...day.services], dates: [], weekdays: new Map(), trips: 0, routes: 0 };

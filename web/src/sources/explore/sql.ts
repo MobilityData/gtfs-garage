@@ -179,6 +179,10 @@ export function dailyServiceSql(
   limit: number,
   routeId?: string,
 ): string {
+  // For a route, only the services it has trips in: dates are grouped into
+  // patterns by this list, and the whole feed's would make nearly every date
+  // its own pattern in a large feed, each listing thousands of services.
+  const own = routeId !== undefined ? " AND c.service_id IS NOT NULL" : "";
   return `
     WITH spine AS (
         SELECT CAST(day AS DATE) AS date
@@ -190,7 +194,7 @@ export function dailyServiceSql(
     SELECT strftime(s.date, '%Y-%m-%d') AS service_date,
            CAST(dayofweek(s.date) AS INTEGER) AS weekday,
            to_json(COALESCE(
-               list_sort(list(DISTINCT d.service_id) FILTER (WHERE d.service_id IS NOT NULL)),
+               list_sort(list(DISTINCT d.service_id) FILTER (WHERE d.service_id IS NOT NULL${own})),
                [])) AS services,
            CAST(COALESCE(SUM(COALESCE(c.trips, 0)), 0) AS BIGINT) AS trips,
            CAST(length(list_distinct(COALESCE(flatten(list(c.routes)), []))) AS BIGINT) AS routes
