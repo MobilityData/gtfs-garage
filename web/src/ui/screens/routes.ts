@@ -58,6 +58,14 @@ function badge(route: {
  */
 const FOCUS_LIMIT = 300;
 
+/**
+ * The cap when the reader narrowed the list themselves - an agency, a facet,
+ * a search. They asked for that subset, so the map follows it well past
+ * `FOCUS_LIMIT`; only a selection near the whole of a national feed is left
+ * as the network, where the filter would cost a second per redraw.
+ */
+const PICKED_FOCUS_LIMIT = 5000;
+
 /** What the list screen fetched: the routes, and the agency it was asked for. */
 export interface RouteListing {
   routes: RouteSummary[];
@@ -156,9 +164,10 @@ export function renderRouteList(listing: RouteListing, context: ScreenContext): 
     // matching leaves the network drawn rather than an empty map, and so does
     // a list narrowed by nothing: the network is that list, and a chip saying
     // "N routes" would read as a selection nobody made.
-    const narrowedBy = Boolean(needle || Object.keys(filters).length || context.date);
+    const picked = Boolean(needle || Object.keys(filters).length || filtered);
+    const limit = picked ? PICKED_FOCUS_LIMIT : context.date ? FOCUS_LIMIT : 0;
     void context.focusRoutes?.(
-      narrowedBy && matching.length && matching.length <= FOCUS_LIMIT ? matching.map((route) => route.route_id) : null,
+      matching.length && matching.length <= limit ? matching.map((route) => route.route_id) : null,
       { isolate: true },
     );
 
