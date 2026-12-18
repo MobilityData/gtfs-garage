@@ -747,7 +747,7 @@
   border-width: 2px;
 }
 
-/* Shown over the map while a layer is still streaming in. */
+/* Notes about the drawn map, such as simplified shapes. */
 .gtfs-viewer [data-el="map-progress"] {
   position: absolute;
   left: 12px;
@@ -820,7 +820,7 @@
 .gtfs-viewer .map-far-stop small { color: var(--muted); font-variant-numeric: tabular-nums; }
 .gtfs-viewer .map-far-more { padding: 4px 0; border-top: 1px solid var(--border); }
 
-/* Over the map while the server builds the feed's tiles: the map is empty until then. */
+/* Over the map while the server builds the tiles (dimmed) or a layer streams in (clear). */
 .gtfs-viewer [data-el="map-busy"]:not([hidden]) {
   position: absolute;
   inset: 0;
@@ -831,6 +831,7 @@
   background: color-mix(in srgb, var(--bg) 55%, transparent);
   pointer-events: none;
 }
+.gtfs-viewer [data-el="map-busy"].clear { background: none; }
 .gtfs-viewer .map-busy-card {
   display: flex;
   flex-direction: column;

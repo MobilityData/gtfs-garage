@@ -1263,6 +1263,19 @@ export class MapController {
     if (collection.features.length) this.fitTo(collection, options.point ? 16 : 14);
   }
 
+  /**
+   * The centred card over the map. Dimmed while there is nothing to see yet;
+   * left clear while a layer streams, so what is drawn so far stays visible.
+   */
+  private showBusy(text: string | null, dim = true): void {
+    const element = this.dom.el("map-busy");
+    element.hidden = text === null;
+    element.classList.toggle("clear", !dim);
+    // Draw counts update many times a second; only the tile-build note is announced.
+    element.querySelector(".map-busy-card")?.setAttribute("aria-live", dim ? "polite" : "off");
+    if (text !== null) this.dom.el("map-busy-text").textContent = text;
+  }
+
   private showProgress(text: string): void {
     const element = this.dom.el("map-progress");
     element.textContent = text;
@@ -1299,7 +1312,7 @@ export class MapController {
           // line. No shape is dropped, but the detail is reduced, and quietly
           // showing a coarser map than the feed contains would be misleading.
           if (message.step > 1) simplified = message.step;
-          this.showProgress(`Drawing 0 of ${total.toLocaleString()} ${LAYER_NOUNS[kind]}…`);
+          this.showBusy(`Drawing 0 of ${total.toLocaleString()} ${LAYER_NOUNS[kind]}…`, false);
           return;
         }
         const features = message.features as FeatureCollection["features"];
@@ -1308,8 +1321,9 @@ export class MapController {
         // The total is what the server expects to emit; clamp so a feed with
         // an unmappable row never reads as "236,173 of 236,172".
         const drawn = Math.min(collection.features.length, total);
-        this.showProgress(
+        this.showBusy(
           `Drawing ${drawn.toLocaleString()} of ${total.toLocaleString()} ${LAYER_NOUNS[kind]}…`,
+          false,
         );
         if (kind === "routes") {
           // Two ids per route is all the highlight needs; see AppState.
@@ -1369,9 +1383,8 @@ export class MapController {
   /** See `MapHandle.waitForTiles`. */
   waitForTiles(note: string | null): void {
     this.tilesPending = note;
-    this.dom.el("map-busy").hidden = note === null;
+    this.showBusy(note);
     if (note === null) return;
-    this.dom.el("map-busy-text").textContent = note;
     this.drawing?.abort();
     this.showProgress("");
   }
@@ -1442,6 +1455,7 @@ export class MapController {
     } finally {
       if (this.drawing === controller) {
         this.drawing = null;
+        if (this.tilesPending === null) this.showBusy(null);
         this.showProgress(this.simplificationNote());
       }
     }
