@@ -37,6 +37,7 @@ import {
 } from "./actions";
 import { guideFor, loadCatalog, type Catalog, type Guide, type NoticeDescription } from "./catalog";
 import type { GuideLibrary } from "./guide-store";
+import type { ValidationReport } from "./report";
 import type { QualityStore } from "./store";
 import { intersect, TourLayer, union, type Rect, type Targets } from "./tour";
 import { CONTENT_ACTIONS, MAP_ACTIONS, resolveWalkthrough, type ResolvedStep, type Walkthrough } from "./walkthrough";
@@ -69,6 +70,8 @@ interface Active {
   notice?: NoticeDescription;
   /** Resolved from a version of the tour that has since changed; resolved again when next shown. */
   stale?: boolean;
+  /** The feed and the notice's samples it was resolved from, to tell a different report from the same one read again. */
+  from: string;
 }
 
 /** The screen the walkthrough was started from, and is left to. */
@@ -101,9 +104,18 @@ export class QualityAssistant {
     this.panel = deps.dom.el("assistant-panel");
     this.tour = new TourLayer(deps.dom.el("content"), deps.dom.el("tour-layer"), this.panel);
     document.addEventListener("keydown", this.onKey);
-    // A different report makes the active walkthrough's samples meaningless.
-    deps.store.subscribe(() => {
-      if (this.active) this.exit(false);
+    deps.store.subscribe((report) => {
+      // A different report makes the active walkthrough's samples meaningless.
+      // The same one read again - the server's latest run arriving after the
+      // copy this session kept - leaves the walkthrough as it is.
+      if (this.active) {
+        if (this.sourceOf(this.active.code, report) !== this.active.from) this.exit(false);
+        return;
+      }
+      // A step link opened before its report was here: show the step now,
+      // if the report is for the feed the link was opened on.
+      const view = this.deps.state.view;
+      if (report && view.assist && this.awaitingReport === this.deps.store.feedName()) void this.show(view);
     });
   }
 
@@ -136,7 +148,7 @@ export class QualityAssistant {
   exit(toNotice = true): void {
     const code = this.active?.code;
     this.active = null;
-    this.deps.state.marks = null;
+    this.clearMarks();
     this.hidePanel();
     void this.deps.map?.annotate(null);
     if (code && this.deps.onExit?.(code, toNotice)) return;
@@ -161,8 +173,14 @@ export class QualityAssistant {
     const assist = view.assist;
 
     if (!assist) {
-      if (this.active) this.renderDetached();
-      else this.hidePanel();
+      // Off the step, nothing on screen may still point at it: a screen does
+      // not redraw the table under it, so its rows would keep the marks.
+      this.clearMarks();
+      if (this.active) {
+        // Nor the map: "Return to it" draws the step's annotation again.
+        void this.deps.map?.annotate(null);
+        this.renderDetached();
+      } else this.hidePanel();
       return;
     }
 
@@ -177,6 +195,9 @@ export class QualityAssistant {
         this.deps.state.marks = marks;
         this.deps.redrawTable();
       }
+    } else {
+      // A screen step points at the screen; the table under it keeps no older step's marks.
+      this.clearMarks();
     }
 
     this.renderStep(active, assist.step, step, null, []);
@@ -258,9 +279,19 @@ export class QualityAssistant {
     return this.active.walkthrough.steps[view.assist.step] ?? null;
   }
 
+  /** What a walkthrough of `code` is resolved from in `report`: which feed, and that notice's samples. */
+  private sourceOf(code: string, report: ValidationReport | null): string {
+    const notice = report?.notices.find((entry) => entry.code === code);
+    return JSON.stringify([this.deps.store.feedName(), notice?.sampleNotices ?? null]);
+  }
+
+  /** The feed a step link is waiting on a report for, before it can be shown; null when none is. */
+  private awaitingReport: string | null = null;
+
   /** Resolve a walkthrough, or draw why it cannot be and return null. */
   private async activate(code: string, sample: number): Promise<Active | null> {
     const report = this.deps.store.report();
+    this.awaitingReport = report ? null : this.deps.store.feedName();
     if (!report) {
       this.renderMissing(`This link is a step of a walkthrough of ${code}. Load the validation report again to continue it.`);
       return null;
@@ -271,6 +302,8 @@ export class QualityAssistant {
       return null;
     }
     this.catalog ??= await (this.deps.library?.ready() ?? loadCatalog());
+    // Another report was read while the catalog loaded: resolve from that one.
+    if (this.deps.store.report() !== report) return this.activate(code, sample);
     const index = Math.max(0, Math.min(sample, notice.sampleNotices.length - 1));
     const chosen = notice.sampleNotices[index];
     const { guide, authored } =
@@ -284,6 +317,7 @@ export class QualityAssistant {
       samples: notice.sampleNotices.length,
       walkthrough: resolveWalkthrough(guide, authored, chosen, this.deps.state.tables, description),
       notice: description,
+      from: this.sourceOf(code, report),
     };
     return this.active;
   }
@@ -306,6 +340,16 @@ export class QualityAssistant {
     if (!scroll) return;
     for (const row of scroll.querySelectorAll("tr.row-playing")) row.classList.remove("row-playing");
     if (line !== null) scroll.querySelector(`tr[data-line="${line}"]`)?.classList.add("row-playing");
+  }
+
+  /** Take a step's marks off the table, drawn or not. */
+  private clearMarks(): void {
+    this.deps.state.marks = null;
+    const scroll = this.maybe("table-scroll");
+    if (!scroll) return;
+    for (const name of ["row-marked", "cell-marked", "row-playing"]) {
+      for (const element of scroll.querySelectorAll(`.${name}`)) element.classList.remove(name);
+    }
   }
 
   private maybe(name: string): HTMLElement | null {
@@ -357,12 +401,14 @@ export class QualityAssistant {
 
   private hidePanel(): void {
     this.keys = null;
+    // Closed, or moved on: a report that arrives later does not bring the step back.
+    this.awaitingReport = null;
     this.tour.hide();
     this.panel.replaceChildren();
   }
 
-  private button(label: string, title: string, run: () => void, primary = false): HTMLButtonElement {
-    const element = node("button", { class: primary ? "primary" : undefined, title, text: label });
+  private button(label: string, title: string, run: () => void, primary = false, kind?: string): HTMLButtonElement {
+    const element = node("button", { class: [primary ? "primary" : "", kind ?? ""].join(" ").trim() || undefined, title, text: label });
     element.addEventListener("click", run);
     return element;
   }
@@ -486,6 +532,8 @@ export class QualityAssistant {
         ...(blocks ?? (step.actions.length ? [node("p", { class: "assistant-hint", text: "Reading the feed\u2026" })] : [])),
       ]),
       node("div", { class: "assistant-foot" }, [
+        // The same as the x and Escape, written out: the way out on every step.
+        this.button("End tour", "Leave the walkthrough and return to the notice (Escape)", () => this.exit(true), false, "assistant-end"),
         sample,
         node("span", { class: "assistant-spacer" }),
         previous,

@@ -188,13 +188,18 @@ export class Navigator {
    *
    * Falls back to that mode's landing view the first time, which is the first
    * listed screen for Explore and the preferred table for Files.
+   *
+   * A walkthrough step the reader was on is not part of where they were: the
+   * view comes back without it, so the tour stays docked instead of starting
+   * over. Only "Return to it", Back and Forward, or a step's own link reopen a
+   * step.
    */
   switchMode(mode: Mode): void {
     if (modeOf(this.state.view) === mode) return;
     this.state.lastView[modeOf(this.state.view)] = this.state.view;
 
     const remembered = this.state.lastView[mode];
-    if (remembered) return this.go({ ...remembered, date: this.state.view.date });
+    if (remembered) return this.go({ ...remembered, assist: undefined, date: this.state.view.date });
 
     const landing = initialView(this.state.tables, null, mode === "explore" ? this.state.screens : []);
     if (landing) this.go({ ...landing, date: this.state.view.date });
