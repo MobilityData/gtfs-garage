@@ -45,7 +45,10 @@ ROUTES_LAYER = "routesoutput"
 STOPS_LAYER = "stopsoutput"
 
 # Bump when the tiles change in a way an earlier build should not be reused for.
-MAP_VERSION = 1
+MAP_VERSION = 2
+
+# Points no map should draw: off the globe, or at 0,0 - a blank read as zero.
+VALID_POINT = "{lat} BETWEEN -90 AND 90 AND {lon} BETWEEN -180 AND 180 AND NOT ({lat} = 0 AND {lon} = 0)"
 
 # Six decimals is about 10 cm, finer than any tile draws.
 COORD_PRECISION = 6
@@ -80,6 +83,9 @@ class MapTiles:
     routes_json: str
     route_features: int
     stop_features: int
+    # Stops and shape points left off the map for impossible coordinates.
+    dropped_stops: int = 0
+    dropped_shape_points: int = 0
     seconds: float = 0.0
     reused: bool = False
     timings: dict[str, float] = field(default_factory=dict)
@@ -114,6 +120,8 @@ def read_map(destination: Path) -> MapTiles | None:
         routes_json=data.get("routes_json", ROUTES_JSON),
         route_features=int(data.get("route_features", 0)),
         stop_features=int(data.get("stop_features", 0)),
+        dropped_stops=int(data.get("dropped_stops", 0)),
+        dropped_shape_points=int(data.get("dropped_shape_points", 0)),
         seconds=float(data.get("seconds", 0.0)),
         reused=True,
     )
@@ -192,6 +200,8 @@ def build_map(
         routes_json=ROUTES_JSON,
         route_features=route_features,
         stop_features=stop_features,
+        dropped_stops=sql.dropped_stops,
+        dropped_shape_points=sql.dropped_shape_points,
         seconds=round(time.perf_counter() - started, 3),
         timings=timings,
     )
@@ -265,6 +275,8 @@ class _MapSql:
         self.con = con
         self.tables = tables
         self.temps: list[str] = []
+        self.dropped_stops = 0
+        self.dropped_shape_points = 0
 
     def has(self, table: str, *columns: str) -> bool:
         present = self.tables.get(table)
@@ -297,15 +309,23 @@ class _MapSql:
             for c in ("stop_code", "stop_name", "stop_url", "wheelchair_boarding", "location_type")
         )
         self.temp(
-            "_map_stops",
+            "_map_stops_placed",
             f"""
-            SELECT s.stop_id, TRY_CAST(s.stop_lat AS DOUBLE) AS lat, TRY_CAST(s.stop_lon AS DOUBLE) AS lon, {extra}
-            FROM stops s
-            WHERE s.stop_id IS NOT NULL
-              AND TRY_CAST(s.stop_lat AS DOUBLE) IS NOT NULL
-              AND TRY_CAST(s.stop_lon AS DOUBLE) IS NOT NULL
+            SELECT * FROM (
+                SELECT s.stop_id, TRY_CAST(s.stop_lat AS DOUBLE) AS lat, TRY_CAST(s.stop_lon AS DOUBLE) AS lon, {extra}
+                FROM stops s
+                WHERE s.stop_id IS NOT NULL
+            )
+            WHERE lat IS NOT NULL AND lon IS NOT NULL
             """,
         )
+        placed = self.con.execute("SELECT count(*) FROM _map_stops_placed").fetchone()[0]
+        self.temp("_map_stops", f"SELECT * FROM _map_stops_placed WHERE {self._valid('_map_stops_placed')}")
+        kept = self.con.execute("SELECT count(*) FROM _map_stops").fetchone()[0]
+        self.dropped_stops = placed - kept
+
+    def _valid(self, alias: str) -> str:
+        return VALID_POINT.format(lat=f"{alias}.lat", lon=f"{alias}.lon")
 
     def has_trips(self) -> bool:
         return self.has("stop_times", "trip_id", "stop_id") and self.has("trips", "trip_id", "route_id")
@@ -349,12 +369,19 @@ class _MapSql:
                        row_number() OVER () AS rn
                 FROM shapes
                 WHERE shape_id IN (SELECT shape_id FROM _map_route_shapes)
-            )
-            WHERE lat IS NOT NULL AND lon IS NOT NULL
+            ) p
+            WHERE lat IS NOT NULL AND lon IS NOT NULL AND {self._valid("p")}
             GROUP BY shape_id
             HAVING count(*) >= 2
             """,
         )
+        self.dropped_shape_points = self.con.execute(f"""
+            SELECT count(*) FROM (
+                SELECT TRY_CAST(shape_pt_lat AS DOUBLE) AS lat, TRY_CAST(shape_pt_lon AS DOUBLE) AS lon
+                FROM shapes WHERE shape_id IN (SELECT shape_id FROM _map_route_shapes)
+            ) p
+            WHERE lat IS NOT NULL AND lon IS NOT NULL AND NOT ({self._valid("p")})
+            """).fetchone()[0]
         return (
             "SELECT rs.route_id, rs.shape_id, l.coords"
             " FROM _map_route_shapes rs JOIN _map_shape_lines l USING (shape_id)"

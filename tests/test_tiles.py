@@ -258,3 +258,44 @@ def test_a_failed_load_keeps_the_open_feeds_tiles(tmp_path):
             time.sleep(0.1)
             status = client.get("/api/map").json()
         assert status["state"] == "ready", status
+
+
+def _grid_feed(source: Path, extra_stops: list[tuple[str, float, float]]) -> None:
+    """A feed of 30 stops around Montreal on one route, plus `extra_stops` on it too."""
+    shutil.copytree(DATA / "mini-gtfs", source)
+    stops = [(f"G{i}", 45.40 + i * 0.01, -73.60 + i * 0.01) for i in range(30)] + extra_stops
+    (source / "stops.txt").write_text(
+        "stop_id,stop_name,stop_lat,stop_lon\n" + "".join(f"{s},{s},{lat},{lon}\n" for s, lat, lon in stops)
+    )
+    (source / "trips.txt").write_text("route_id,service_id,trip_id\nR2,S1,T1\n")
+    (source / "stop_times.txt").write_text(
+        "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n"
+        + "".join(f"T1,08:00:00,08:00:00,{s},{n}\n" for n, (s, _, _) in enumerate(stops))
+    )
+    (source / "shapes.txt").unlink()
+
+
+@needs_tippecanoe
+def test_leaves_stops_with_impossible_coordinates_off_the_map(tmp_path):
+    _grid_feed(
+        tmp_path / "feed",
+        [
+            ("ZERO", 0, 0),  # a blank read as zero
+            ("OFFGLOBE", 45.5, 200),  # not a longitude
+            ("BADLAT", 95.5, -73.6),  # not a latitude
+            ("FAR", 45.5, -173.6),  # far from the rest, but a real position: kept
+        ],
+    )
+    feed = GtfsFeed(tmp_path / "feed")
+    try:
+        built = build_map(feed.con, feed.tables, tmp_path / "map")
+    finally:
+        feed.close()
+
+    ids = {f["properties"]["stop_id"] for f in decode(tmp_path / "map" / "stops.pmtiles")}
+    assert {"ZERO", "OFFGLOBE", "BADLAT"}.isdisjoint(ids)
+    assert "FAR" in ids and "G0" in ids
+    assert built.dropped_stops == 3
+    # The trip's line is drawn through the stops that are left.
+    line = decode(tmp_path / "map" / "routes.pmtiles")[0]["geometry"]["coordinates"]
+    assert all(-90 <= lat <= 90 and (lat, lon) != (0, 0) for lon, lat in line)

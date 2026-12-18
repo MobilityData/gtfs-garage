@@ -205,6 +205,11 @@ def _export(feed_path: str | None, destination: str, workdir: str | None = None,
         print(
             f"built the map in {tiles.seconds:.1f} s: {tiles.route_features} route lines, {tiles.stop_features} stops"
         )
+        if tiles.dropped_stops or tiles.dropped_shape_points:
+            print(
+                f"left off the map: {tiles.dropped_stops} stops and {tiles.dropped_shape_points} shape points"
+                " with impossible coordinates"
+            )
     elif map_tiles is None:
         print("no map tiles: install tippecanoe (pip install tippecanoe) to build them, or pass --no-map")
     return 0

@@ -1080,7 +1080,7 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
 
     const started = performance.now();
     const waiting = (): string =>
-      `Building the map tiles for this feed… ${Math.round((performance.now() - started) / 1000)} s`;
+      `Building the map for this feed… ${Math.round((performance.now() - started) / 1000)} s. Large feeds take a minute or two.`;
     let status = await source.mapStatus().catch(() => null);
     if (!current()) return;
     map.waitForTiles?.(status?.state === "building" ? waiting() : null);

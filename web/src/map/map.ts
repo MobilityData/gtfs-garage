@@ -30,8 +30,8 @@ const MAP_VISIBLE_KEY = "gtfs-garage.map-visible";
  * within a second even on a feed whose shapes take half a minute. */
 /** How many routes, and shapes, a tile-mode focus is framed on at most. */
 const FRAME_ROUTE_LIMIT = 50;
-/** Trip rows read to find those routes' shapes. */
-const FRAME_TRIP_ROWS = 2000;
+/** Trip rows read to find those routes' shapes: one page, the most the API serves. */
+const FRAME_TRIP_ROWS = 500;
 
 const LAYER_ORDER: GeoJsonKind[] = ["routes", "locations", "stops", "shapes"];
 
@@ -889,9 +889,11 @@ export class MapController {
   /** See `MapHandle.waitForTiles`. */
   waitForTiles(note: string | null): void {
     this.tilesPending = note;
+    this.dom.el("map-busy").hidden = note === null;
     if (note === null) return;
+    this.dom.el("map-busy-text").textContent = note;
     this.drawing?.abort();
-    this.showProgress(note);
+    this.showProgress("");
   }
 
   /** Names the layers the server had to reduce, once everything is drawn. */
@@ -935,7 +937,6 @@ export class MapController {
     // and compete with their build. Left unloaded, so the tiles draw it.
     if (this.tilesPending !== null) {
       if (this.drawing === controller) this.drawing = null;
-      this.showProgress(this.tilesPending);
       return;
     }
 

@@ -185,6 +185,13 @@ const browse = (parts: Required<ViewerParts>) => `
         <div data-el="map"></div>
         <!-- Filled in while a layer streams; hidden the rest of the time. -->
         <div data-el="map-progress" hidden></div>
+        <!-- Over the whole map while the server builds the feed's tiles. -->
+        <div data-el="map-busy" hidden>
+          <div class="map-busy-card" role="status">
+            <div class="quality-spinner" aria-hidden="true"></div>
+            <p data-el="map-busy-text"></p>
+          </div>
+        </div>
       </div>`
           : ""
       }
