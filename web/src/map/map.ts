@@ -93,7 +93,12 @@ export class MapController {
     basemap?: string | null,
     options: MapOptions = {},
   ): Promise<MapController> {
-    const tiles = options.pmtiles ?? null;
+    // A dataset whose build failed or never ran has no tiles, and the files
+    // host answers 403 for them. Drawn from tiles that cannot be read, the map
+    // is an empty world with no word of why; drawn from the data, it is the
+    // network, if slower.
+    const given = options.pmtiles ?? null;
+    const tiles = given && (await readable(given)) ? given : null;
     const spec = resolveBasemap(basemap);
     // Every basemap preset is light, which the defaults are for. With none, the
     // network sits on the viewer's own background, dark in the dark theme.
@@ -109,13 +114,18 @@ export class MapController {
     ]);
     // Fetched like MapLibre, and only for a host that has tiles to read.
     if (tiles) await registerPmtiles(maplibregl);
-    return new MapController(maplibregl, dom, state, source, style, tiles, colors, spec);
+    const controller = new MapController(maplibregl, dom, state, source, style, tiles, colors, spec);
+    controller.tilesUnreadable = Boolean(given && !tiles);
+    return controller;
   }
 
   /** Cancels an in-flight refresh when a new feed arrives mid-draw. */
   private drawing: AbortController | null = null;
   /** The first full draw, while it is still running. See `highlight`. */
   private pendingRefresh: Promise<void> | null = null;
+
+  /** The host gave tiles that could not be read, so the network is drawn from the data. */
+  tilesUnreadable = false;
 
   /** Layers the server thinned to fit, and by how much. */
   private readonly simplifiedLayers = new Map<GeoJsonKind, number>();
@@ -1340,10 +1350,14 @@ export class MapController {
 
   /** Names the layers the server had to reduce, once everything is drawn. */
   private simplificationNote(): string {
-    if (this.isolating && (this.focus?.extra?.features.length ?? 0) > 0) return "";
+    const notes: string[] = [];
+    if (this.tilesUnreadable) notes.push("The map tiles for this dataset could not be read, so the network is drawn from the feed.");
     const reduced = [...this.simplifiedLayers.keys()].map((kind) => LAYER_NOUNS[kind]);
-    if (!reduced.length) return "";
-    return `Showing every point of ${reduced.join(" and ")} would not fit in a browser, so their lines are simplified. No shape is missing.`;
+    const isolatedWithShapes = this.isolating && (this.focus?.extra?.features.length ?? 0) > 0;
+    if (reduced.length && !isolatedWithShapes) {
+      notes.push(`Showing every point of ${reduced.join(" and ")} would not fit in a browser, so their lines are simplified. No shape is missing.`);
+    }
+    return notes.join(" ");
   }
 
   /**
@@ -2110,6 +2124,25 @@ export interface MapOptions {
   pmtiles?: NetworkTiles | null;
   /** The colours the network is drawn against; defaults to the feed page's light theme. */
   colors?: Partial<NetworkColors>;
+}
+
+/** Long enough for a slow connection, short enough that a hung host does not hold the map. */
+const TILES_PROBE_MS = 15_000;
+
+/** Whether both archives answer with a PMTiles header. */
+async function readable(tiles: NetworkTiles): Promise<boolean> {
+  const { PMTiles } = await import("pmtiles");
+  const headers = Promise.all([new PMTiles(tiles.routes).getHeader(), new PMTiles(tiles.stops).getHeader()]);
+  const timeout = new Promise<never>((_, reject) =>
+    window.setTimeout(() => reject(new Error("timed out")), TILES_PROBE_MS),
+  );
+  try {
+    await Promise.race([headers, timeout]);
+    return true;
+  } catch (error) {
+    console.warn("Map tiles could not be read; drawing from the feed instead.", error);
+    return false;
+  }
 }
 
 let pmtilesRegistered: Promise<void> | null = null;
