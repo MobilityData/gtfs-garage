@@ -185,6 +185,12 @@ const browse = (parts: Required<ViewerParts>) => `
         <div data-el="map"></div>
         <!-- Filled in while a layer streams; hidden the rest of the time. -->
         <div data-el="map-progress" hidden></div>
+        <!-- While a screen, a focus or the map's tiles are still loading. -->
+        <div data-el="map-working" role="status" hidden>
+          <div class="quality-spinner" aria-hidden="true"></div><p data-el="map-working-text"></p>
+        </div>
+        <!-- How many stops are far from the rest, with Show and their list. -->
+        <div data-el="map-far" hidden></div>
         <!-- Over the whole map while the server builds the feed's tiles. -->
         <div data-el="map-busy" hidden>
           <div class="map-busy-card" role="status">

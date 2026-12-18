@@ -62,6 +62,18 @@ export const ANNOTATION_LEG_COLOR = "#495057";
 export const SOURCE_IDS = ["locations", "routes", "shapes", "stops", "highlight", "annotation"] as const;
 export type SourceId = (typeof SOURCE_IDS)[number];
 
+/**
+ * What the map's own tools draw: a measured line, a followed trip. Kept out of
+ * `SOURCE_IDS`, which a redraw of the feed clears; these belong to the reader.
+ */
+export const TOOL_SOURCE_IDS = ["measure", "follow"] as const;
+export type ToolSourceId = (typeof TOOL_SOURCE_IDS)[number];
+
+/** A measured line, in the accent of a tool rather than the feed's colours. */
+export const MEASURE_COLOR = "#2563eb";
+/** A followed trip's stops once the vehicle has passed them. */
+export const FOLLOW_PASSED_COLOR = "#d9480f";
+
 type StyleSpec = Record<string, unknown> & {
   sources: Record<string, unknown>;
   layers: Record<string, unknown>[];
@@ -75,7 +87,9 @@ export interface FeedStyleOptions {
 
 /** GeoJSON sources, except routes and stops when the catalog's tiles draw them. */
 function feedSources(tiles?: NetworkTiles | null): Record<string, unknown> {
-  const sources: Record<string, unknown> = Object.fromEntries(SOURCE_IDS.map((id) => [id, geojsonSource()]));
+  const sources: Record<string, unknown> = Object.fromEntries(
+    [...SOURCE_IDS, ...TOOL_SOURCE_IDS].map((id) => [id, geojsonSource()]),
+  );
   if (tiles) {
     sources.routes = { type: "vector", url: `pmtiles://${tiles.routes}` };
     sources.stops = { type: "vector", url: `pmtiles://${tiles.stops}` };
@@ -144,6 +158,27 @@ function feedLayers(colors: NetworkColors, tiles?: NetworkTiles | null): Record<
       filter: ["==", ["geometry-type"], "Point"],
       paint: { "circle-radius": 6, "circle-color": HIGHLIGHT_COLOR, "circle-opacity": 1 },
     },
+    // A followed trip: its way, faint, and its stops, lit once passed.
+    {
+      id: "follow-line",
+      type: "line",
+      source: "follow",
+      filter: ["!=", ["geometry-type"], "Point"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#1c1e21", "line-width": 4, "line-opacity": 0.35 },
+    },
+    {
+      id: "follow-stops",
+      type: "circle",
+      source: "follow",
+      filter: ["==", ["geometry-type"], "Point"],
+      paint: {
+        "circle-radius": ["case", ["get", "passed"], 6, 4],
+        "circle-color": ["case", ["get", "passed"], FOLLOW_PASSED_COLOR, "#ffffff"],
+        "circle-stroke-color": ["case", ["get", "passed"], "#ffffff", "#1c1e21"],
+        "circle-stroke-width": 2,
+      },
+    },
     // On top of everything: an annotation is the thing a step is pointing at.
     // A zone is filled lightly, so it reads as an area, and outlined below.
     {
@@ -176,6 +211,22 @@ function feedLayers(colors: NetworkColors, tiles?: NetworkTiles | null): Record<
         "circle-stroke-color": "#ffffff",
         "circle-stroke-width": 2,
       },
+    },
+    // The measure tool's line and points, over everything: the reader drew them.
+    {
+      id: "measure-line",
+      type: "line",
+      source: "measure",
+      filter: ["!=", ["geometry-type"], "Point"],
+      layout: { "line-cap": "round" },
+      paint: { "line-color": MEASURE_COLOR, "line-width": 2.5, "line-dasharray": [2, 1.5] },
+    },
+    {
+      id: "measure-point",
+      type: "circle",
+      source: "measure",
+      filter: ["==", ["geometry-type"], "Point"],
+      paint: { "circle-radius": 5, "circle-color": "#ffffff", "circle-stroke-color": MEASURE_COLOR, "circle-stroke-width": 2.5 },
     },
   ];
 }

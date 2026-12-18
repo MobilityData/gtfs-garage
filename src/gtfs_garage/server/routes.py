@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
+from dataclasses import asdict
 from datetime import date
 from contextlib import contextmanager
 from typing import Any, Optional
@@ -560,6 +561,7 @@ def map_status(request: Request) -> dict[str, Any]:
         "routes": f"{base}/{job.tiles.routes}" if ready else None,
         "stops": f"{base}/{job.tiles.stops}" if ready else None,
         "detail": job.detail,
+        "spread": asdict(job.spread) if job.spread is not None else None,
     }
 
 

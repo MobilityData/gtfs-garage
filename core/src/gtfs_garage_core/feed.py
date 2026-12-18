@@ -415,6 +415,12 @@ class GtfsFeed:
 
         return build_map(con or self.cursor(), self.tables, destination, force=force, cancel=cancel)
 
+    def stop_spread(self, con=None):
+        """Where the stops are, and which are far from the rest. See `tiles.stop_spread`."""
+        from gtfs_garage_core.tiles import stop_spread
+
+        return stop_spread(con or self.cursor(), self.tables)
+
     def _manifest(self, destination: Path, tables: list[dict]) -> Path:
         """Write the manifest for `tables` into `destination`. See `convert.write_manifest`."""
         return write_manifest(

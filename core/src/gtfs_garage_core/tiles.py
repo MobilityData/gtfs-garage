@@ -14,6 +14,12 @@ says when it is missing rather than failing halfway.
 Left out against the catalog's tiles: `trip_ids` on routes, and `stop_desc` and
 `zone_id` on stops. No map reads them, and on a national feed `trip_ids` alone
 is most of the routes file.
+
+Stops far from the rest - no other stop within about 500 km, which is what a
+mistyped coordinate looks like - stay in the tiles with `far: true`, for a map
+to hide or show. Route lines leave out points that far from every other stop,
+so one bad point does not draw a line across half the globe. `stop_spread`
+gives the extent of the rest and the list of far stops.
 """
 
 from __future__ import annotations
@@ -45,10 +51,17 @@ ROUTES_LAYER = "routesoutput"
 STOPS_LAYER = "stopsoutput"
 
 # Bump when the tiles change in a way an earlier build should not be reused for.
-MAP_VERSION = 2
+MAP_VERSION = 3
 
 # Points no map should draw: off the globe, or at 0,0 - a blank read as zero.
 VALID_POINT = "{lat} BETWEEN -90 AND 90 AND {lon} BETWEEN -180 AND 180 AND NOT ({lat} = 0 AND {lon} = 0)"
+
+# A stop is far from the rest when no other stop is within about 500 km: none
+# in its 5-degree cell or the eight around it. Only in feeds with enough stops
+# for that to mean something; the list a reader sees is capped.
+FAR_CELL_DEGREES = 5
+FAR_MIN_STOPS = 20
+FAR_LIST_LIMIT = 100
 
 # Six decimals is about 10 cm, finer than any tile draws.
 COORD_PRECISION = 6
@@ -75,6 +88,17 @@ class MapCancelled(MapBuildError):
 
 
 @dataclass
+class StopSpread:
+    """Where a feed's stops are: the extent of all but the far ones, and those."""
+
+    # [west, south, east, north], or None with no placeable stops.
+    bounds: list[float] | None = None
+    far_stop_count: int = 0
+    # At most FAR_LIST_LIMIT: {stop_id, stop_name, lat, lon}.
+    far_stops: list[dict] = field(default_factory=list)
+
+
+@dataclass
 class MapTiles:
     """What `build_map` wrote, relative to its destination."""
 
@@ -86,6 +110,9 @@ class MapTiles:
     # Stops and shape points left off the map for impossible coordinates.
     dropped_stops: int = 0
     dropped_shape_points: int = 0
+    # Shape points left out of route lines for being far from every stop.
+    far_shape_points: int = 0
+    spread: StopSpread = field(default_factory=StopSpread)
     seconds: float = 0.0
     reused: bool = False
     timings: dict[str, float] = field(default_factory=dict)
@@ -122,9 +149,31 @@ def read_map(destination: Path) -> MapTiles | None:
         stop_features=int(data.get("stop_features", 0)),
         dropped_stops=int(data.get("dropped_stops", 0)),
         dropped_shape_points=int(data.get("dropped_shape_points", 0)),
+        far_shape_points=int(data.get("far_shape_points", 0)),
+        spread=_spread_of(data.get("spread")),
         seconds=float(data.get("seconds", 0.0)),
         reused=True,
     )
+
+
+def _spread_of(data) -> StopSpread:
+    if not isinstance(data, dict):
+        return StopSpread()
+    return StopSpread(
+        bounds=data.get("bounds"),
+        far_stop_count=int(data.get("far_stop_count", 0)),
+        far_stops=list(data.get("far_stops") or []),
+    )
+
+
+def stop_spread(con, tables: Mapping[str, list[str]]) -> StopSpread:
+    """The extent of a feed's stops and the ones far from the rest, without building tiles."""
+    sql = _MapSql(con, tables)
+    try:
+        sql.prepare_stops()
+        return sql.spread()
+    finally:
+        sql.drop()
 
 
 def build_map(
@@ -178,6 +227,7 @@ def build_map(
     stops_input = destination / "stops.geojsonl"
     try:
         timed("stops", sql.prepare_stops)
+        spread = timed("spread", sql.spread)
         timed("stop_routes", sql.prepare_stop_routes)
         route_features = timed("route_features", lambda: sql.write_routes(routes_input))
         stop_features = timed("stop_features", lambda: sql.write_stops(stops_input))
@@ -202,6 +252,8 @@ def build_map(
         stop_features=stop_features,
         dropped_stops=sql.dropped_stops,
         dropped_shape_points=sql.dropped_shape_points,
+        far_shape_points=sql.far_shape_points,
+        spread=spread,
         seconds=round(time.perf_counter() - started, 3),
         timings=timings,
     )
@@ -277,6 +329,9 @@ class _MapSql:
         self.temps: list[str] = []
         self.dropped_stops = 0
         self.dropped_shape_points = 0
+        self.far_shape_points = 0
+        # Whether the far rule applies to this feed; see FAR_MIN_STOPS.
+        self.far_rule = False
 
     def has(self, table: str, *columns: str) -> bool:
         present = self.tables.get(table)
@@ -301,8 +356,11 @@ class _MapSql:
         """Every stop with a position. Blank or unreadable coordinates leave a stop off the map."""
         if not self.has("stops", "stop_id", "stop_lat", "stop_lon"):
             self.temp(
-                "_map_stops", "SELECT NULL::VARCHAR AS stop_id, NULL::DOUBLE AS lat, NULL::DOUBLE AS lon WHERE false"
+                "_map_stops",
+                "SELECT NULL::VARCHAR AS stop_id, NULL::DOUBLE AS lat, NULL::DOUBLE AS lon,"
+                " NULL::VARCHAR AS stop_name, false AS far WHERE false",
             )
+            self.temp("_map_near_cells", "SELECT NULL::BIGINT AS cy, NULL::BIGINT AS cx WHERE false")
             return
         extra = ", ".join(
             f"{self.text('stops', c, 's')} AS {c}"
@@ -320,12 +378,71 @@ class _MapSql:
             """,
         )
         placed = self.con.execute("SELECT count(*) FROM _map_stops_placed").fetchone()[0]
-        self.temp("_map_stops", f"SELECT * FROM _map_stops_placed WHERE {self._valid('_map_stops_placed')}")
-        kept = self.con.execute("SELECT count(*) FROM _map_stops").fetchone()[0]
+        cell = FAR_CELL_DEGREES
+        self.temp(
+            "_map_stops_valid",
+            f"""
+            SELECT *, floor(lat / {cell})::BIGINT AS cy, floor(lon / {cell})::BIGINT AS cx
+            FROM _map_stops_placed WHERE {self._valid('_map_stops_placed')}
+            """,
+        )
+        kept = self.con.execute("SELECT count(*) FROM _map_stops_valid").fetchone()[0]
         self.dropped_stops = placed - kept
+        self.far_rule = kept >= FAR_MIN_STOPS
+        # Each cell's stops, and those in it and the eight around it.
+        self.temp(
+            "_map_cells",
+            """
+            WITH cells AS (SELECT cy, cx, count(*) AS n FROM _map_stops_valid GROUP BY 1, 2)
+            SELECT c.cy, c.cx, sum(d.n) AS around
+            FROM cells c JOIN cells d ON abs(d.cy - c.cy) <= 1 AND abs(d.cx - c.cx) <= 1
+            GROUP BY c.cy, c.cx
+            """,
+        )
+        lonely = f"{self.far_rule} AND around = 1"
+        self.temp(
+            "_map_stops",
+            f"""
+            SELECT s.* EXCLUDE (cy, cx), COALESCE({self.far_rule} AND c.around = 1, false) AS far
+            FROM _map_stops_valid s LEFT JOIN _map_cells c USING (cy, cx)
+            """,
+        )
+        # Where a shape point may be: in or beside a cell of stops not far.
+        self.temp(
+            "_map_near_cells",
+            f"""
+            SELECT DISTINCT cy + dy AS cy, cx + dx AS cx
+            FROM (SELECT cy, cx FROM _map_cells WHERE NOT ({lonely})),
+                 (SELECT unnest([-1, 0, 1]) AS dy), (SELECT unnest([-1, 0, 1]) AS dx)
+            """,
+        )
+
+    def spread(self) -> StopSpread:
+        west, south, east, north = self.con.execute(
+            "SELECT min(lon), min(lat), max(lon), max(lat) FROM _map_stops WHERE NOT far"
+        ).fetchone()
+        count = self.con.execute("SELECT count(*) FROM _map_stops WHERE far").fetchone()[0]
+        far = self.con.execute(
+            f"SELECT stop_id, stop_name, lat, lon FROM _map_stops WHERE far ORDER BY stop_id LIMIT {FAR_LIST_LIMIT}"
+        ).fetchall()
+        return StopSpread(
+            bounds=None if west is None else [west, south, east, north],
+            far_stop_count=count,
+            far_stops=[{"stop_id": i, "stop_name": n, "lat": lat, "lon": lon} for i, n, lat, lon in far],
+        )
 
     def _valid(self, alias: str) -> str:
         return VALID_POINT.format(lat=f"{alias}.lat", lon=f"{alias}.lon")
+
+    def _near(self, alias: str) -> str:
+        """A valid point not far from every stop."""
+        if not self.far_rule:
+            return "true"
+        lat, lon, cell = f"{alias}.lat", f"{alias}.lon", FAR_CELL_DEGREES
+        return (
+            f"EXISTS (SELECT 1 FROM _map_near_cells n"
+            f" WHERE n.cy = floor({lat} / {cell})::BIGINT AND n.cx = floor({lon} / {cell})::BIGINT)"
+        )
 
     def has_trips(self) -> bool:
         return self.has("stop_times", "trip_id", "stop_id") and self.has("trips", "trip_id", "route_id")
@@ -370,18 +487,20 @@ class _MapSql:
                 FROM shapes
                 WHERE shape_id IN (SELECT shape_id FROM _map_route_shapes)
             ) p
-            WHERE lat IS NOT NULL AND lon IS NOT NULL AND {self._valid("p")}
+            WHERE lat IS NOT NULL AND lon IS NOT NULL AND {self._valid("p")} AND {self._near("p")}
             GROUP BY shape_id
             HAVING count(*) >= 2
             """,
         )
-        self.dropped_shape_points = self.con.execute(f"""
-            SELECT count(*) FROM (
+        self.dropped_shape_points, self.far_shape_points = self.con.execute(f"""
+            SELECT count(*) FILTER (WHERE NOT ({self._valid("p")})),
+                   count(*) FILTER (WHERE {self._valid("p")} AND NOT ({self._near("p")}))
+            FROM (
                 SELECT TRY_CAST(shape_pt_lat AS DOUBLE) AS lat, TRY_CAST(shape_pt_lon AS DOUBLE) AS lon
                 FROM shapes WHERE shape_id IN (SELECT shape_id FROM _map_route_shapes)
             ) p
-            WHERE lat IS NOT NULL AND lon IS NOT NULL AND NOT ({self._valid("p")})
-            """).fetchone()[0]
+            WHERE lat IS NOT NULL AND lon IS NOT NULL
+            """).fetchone()
         return (
             "SELECT rs.route_id, rs.shape_id, l.coords"
             " FROM _map_route_shapes rs JOIN _map_shape_lines l USING (shape_id)"
@@ -418,6 +537,7 @@ class _MapSql:
                 FROM _map_paths
             ) p
             JOIN _map_stops s USING (stop_id)
+            WHERE NOT s.far
             GROUP BY route_id, trip_id
             HAVING count(*) >= 2
         """
@@ -484,7 +604,8 @@ class _MapSql:
                          'wheelchair_boarding': s.wheelchair_boarding,
                          'location_type': s.location_type,
                          'route_ids': COALESCE(r.route_ids, []::VARCHAR[]),
-                         'route_colors': COALESCE(r.route_colors, []::VARCHAR[])
+                         'route_colors': COALESCE(r.route_colors, []::VARCHAR[]),
+                         'far': CASE WHEN s.far THEN true END
                        }} AS properties
                 FROM _map_stops s
                 LEFT JOIN (

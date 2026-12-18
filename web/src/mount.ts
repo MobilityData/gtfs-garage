@@ -15,7 +15,7 @@ import { applyTheme, clearTheme, type ViewerTheme } from "./theme";
 import type { NetworkColors, NetworkTiles } from "./map/network";
 import { RestSource } from "./sources/rest";
 import type { Dom } from "./dom";
-import type { FeatureCollection, MapStatus, TablesResponse, ViewerSource } from "./sources/types";
+import type { FeatureCollection, MapStatus, StopSpread, TablesResponse, ViewerSource } from "./sources/types";
 import { modeOf, type AppState, createState, type Mode, type View } from "./state";
 import { FeedLoader } from "./ui/feed-loader";
 import { OptionsMenu, showsWorkspace } from "./ui/options-menu";
@@ -353,6 +353,15 @@ export interface MapHandle {
    * Null draws again from whatever the map has, tiles or the source.
    */
   waitForTiles?(note: string | null): void;
+  /**
+   * Where the feed's stops are, from the host's map status: the map frames on
+   * them less the ones far from the rest, which it hides behind a notice.
+   */
+  useSpread?(spread: StopSpread | null): void;
+  /** Say on the map that something is loading (`text`), or done (`null`). */
+  setWorking?(key: string, text: string | null): void;
+  /** What a route popup's "Open route" link does; null leaves the link out. */
+  setRouteOpener?(open: ((routeId: string) => void) | null): void;
   highlight(collection: FeatureCollection, options?: { point?: boolean }): Promise<void>;
   /**
    * Draw only these routes, or null for the whole network.
@@ -512,12 +521,21 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
       ? new FilesMap(map, source, dom.el("files-network"), dom.el<HTMLInputElement>("files-network-input"))
       : null;
 
+  let screenLoads = 0;
   const loadPage = async (view: View): Promise<void> => {
     // A screen owns the pane while it is showing, so there is no page to fetch
     // and the file browser is left exactly as the reader left it.
     if (view.screen) {
       filesMap?.leave();
-      return screenPane.show(view);
+      // Said on the map too: with the map expanded the screen's own line is hidden.
+      // A key per load: an older one ending must not clear a newer one's.
+      const working = `screen:${(screenLoads += 1)}`;
+      map?.setWorking?.(working, "Loading\u2026");
+      try {
+        return await screenPane.show(view);
+      } finally {
+        map?.setWorking?.(working, null);
+      }
     }
     screenPane.hide();
     // A walkthrough step draws its own map; following the filters would draw
@@ -701,6 +719,10 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
     showStudio(`/studio?${params}`);
   };
 
+  map?.setRouteOpener?.((routeId) => {
+    if (state.screens.some((screen) => screen.id === "route") && free("route")) navigator.showScreen("route", routeId);
+  });
+  let focusTicket = 0;
   const navigator = new Navigator(dom, options.history ?? memoryHistory(), state, (view) => {
     state.mode = modeOf(view);
     drawModes();
@@ -892,6 +914,9 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
     focusRoutes:
       map && canDrawShapes(source)
         ? async (routeIds, options) => {
+            // Only the latest call draws and frames: a route still loading
+            // when the reader went back must not land on the list after it.
+            const ticket = (focusTicket += 1);
             // The `routes` layer carries one representative shape per route,
             // which is right for a day's worth of them and wrong for a single
             // route - whose directions and variants are several shapes. A
@@ -900,13 +925,14 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
             if (routeIds?.length && options?.shapeIds?.length) {
               extra = await source.geojson("shapes", options.shapeIds).catch(() => null);
             }
+            if (ticket !== focusTicket) return { lines: 0, points: 0 };
             const drawn = await map.focusRoutes(
               routeIds,
               extra,
               options?.isolate ?? true,
               options?.stopIds ?? [],
             );
-            if (routeIds?.length) {
+            if (routeIds?.length && ticket === focusTicket) {
               await map.frameFocus(routeIds, { stopsOnly: options?.frame === "stops" });
             }
             return drawn;
@@ -1084,6 +1110,7 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
     let status = await source.mapStatus().catch(() => null);
     if (!current()) return;
     map.waitForTiles?.(status?.state === "building" ? waiting() : null);
+    map.useSpread?.(status?.spread ?? null);
     await map.useTiles(tilesOf(status));
     if (!current()) return;
     await map.refresh();
@@ -1097,6 +1124,7 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
     if (!current()) return;
     // Ready, or not coming: either way the map draws again, from tiles or the source.
     map.waitForTiles?.(null);
+    map.useSpread?.(status?.spread ?? null);
     await map.useTiles(tilesOf(status));
     if (!current()) return;
     await map.refresh();

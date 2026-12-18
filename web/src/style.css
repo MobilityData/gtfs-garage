@@ -254,6 +254,8 @@
      shrink below its content and pushes the screen off the bottom. */
   min-height: 0;
   position: relative;
+  /* Its width, for the map tools' layout below; flex sets it, not the content. */
+  container: map-pane / inline-size;
 }
 
 .gtfs-viewer [data-el="map"] { position: absolute; inset: 0; }
@@ -699,6 +701,52 @@
   font-variant-numeric: tabular-nums;
 }
 
+.gtfs-viewer [data-el="map"] .maplibregl-canvas { transition: opacity 0.2s ease; }
+.gtfs-viewer [data-el="map"].map-stale .maplibregl-canvas { opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) {
+  .gtfs-viewer [data-el="map"] .maplibregl-canvas { transition: none; }
+}
+/* In the middle of the map, as the panel's own "Reading the feed": a card
+   over the dimmed picture, which the pointer passes through. */
+.gtfs-viewer [data-el="map-working"]:not([hidden]) {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px 28px;
+  color: var(--muted);
+  font-size: 15px;
+  box-shadow: 0 2px 8px var(--shadow-color);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.gtfs-viewer [data-el="map-working"] p { margin: 0; }
+/* Tiles arriving after the reader's own zoom or pan: a small pill near the
+   bottom, above the far-stop notice, that leaves the middle of the map clear. */
+.gtfs-viewer [data-el="map-working"].map-working-quiet:not([hidden]) {
+  top: auto;
+  bottom: 84px;
+  transform: translateX(-50%);
+  flex-direction: row;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+.gtfs-viewer [data-el="map-working"].map-working-quiet .quality-spinner {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+}
+
 /* Shown over the map while a layer is still streaming in. */
 .gtfs-viewer [data-el="map-progress"] {
   position: absolute;
@@ -715,6 +763,62 @@
   box-shadow: 0 2px 8px var(--shadow-color);
   pointer-events: none;
 }
+
+/* Stops far from the rest of the feed: hidden by default, listed here. */
+/* Bottom left, above the scale: the top holds the tools, the focus chip and the hover list. */
+.gtfs-viewer [data-el="map-far"]:not([hidden]) {
+  position: absolute;
+  left: 12px;
+  bottom: 44px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  max-width: min(360px, calc(100% - 80px));
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 5px 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+  box-shadow: 0 2px 8px var(--shadow-color);
+}
+.gtfs-viewer [data-el="map-far"] .map-far-toggle,
+.gtfs-viewer [data-el="map-far"] summary {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.gtfs-viewer [data-el="map-far"] details { display: contents; }
+.gtfs-viewer [data-el="map-far"] ul {
+  flex-basis: 100%;
+  order: -1;
+  max-height: 220px;
+  overflow: auto;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.gtfs-viewer .map-far-stop {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.gtfs-viewer .map-far-stop:hover span { color: var(--accent); }
+.gtfs-viewer .map-far-stop small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.gtfs-viewer .map-far-more { padding: 4px 0; border-top: 1px solid var(--border); }
 
 /* Over the map while the server builds the feed's tiles: the map is empty until then. */
 .gtfs-viewer [data-el="map-busy"]:not([hidden]) {
@@ -790,6 +894,52 @@
 .gtfs-viewer .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--panel); }
 .gtfs-viewer .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--panel); }
 .gtfs-viewer .maplibregl-popup-close-button { color: var(--muted); }
+/* Above the map tools' buttons and chip: a popup near the top is read, not hidden. */
+.gtfs-viewer .maplibregl-popup { z-index: 4; }
+/* A click on stacked lines: the routes and stops there, to pick one. */
+.gtfs-viewer .map-pick { min-width: 240px; }
+.gtfs-viewer .map-pick-title { font-weight: 600; margin: 0 18px 6px 0; }
+.gtfs-viewer .map-pick-filter { width: 100%; box-sizing: border-box; margin-bottom: 6px; padding: 4px 6px; font-size: 12px; }
+.gtfs-viewer .map-pick-list {
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.gtfs-viewer .map-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 4px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: 12px;
+  cursor: pointer;
+}
+.gtfs-viewer .map-pick-row:hover,
+.gtfs-viewer .map-pick-row:focus-visible { background: var(--accent-bg); }
+.gtfs-viewer .map-pick-id {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 11px;
+}
+.gtfs-viewer .map-pick-id.map-pick-stop { background: var(--panel); color: var(--text); border: 1px solid var(--border); }
+.gtfs-viewer .map-pick-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gtfs-viewer .map-pick-more { margin-top: 4px; color: var(--muted); font-size: 11px; }
+.gtfs-viewer .map-pick-back { display: block; margin-bottom: 6px; font-size: 12px; }
 .gtfs-viewer .map-popup {
   font-family: var(--font);
   font-size: 13px;
@@ -892,8 +1042,20 @@
 .gtfs-viewer .explore-section { margin-top: 22px; }
 .gtfs-viewer .explore-section > p { margin: 0 0 10px; }
 
-.gtfs-viewer .explore-loading,
 .gtfs-viewer .explore-error { padding: 24px; color: var(--muted); font-size: 13px; }
+.gtfs-viewer .explore-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 100%;
+  box-sizing: border-box;
+  padding: 24px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.gtfs-viewer .explore-loading p { margin: 0; }
 .gtfs-viewer .explore-error strong { color: var(--text); }
 
 .gtfs-viewer .explore-link {
@@ -1704,6 +1866,257 @@
 @media (prefers-color-scheme: dark) {
   .gtfs-viewer[data-gtfs-theme="auto"] .maplibregl-ctrl-icon,
   .gtfs-viewer[data-gtfs-theme="auto"] .maplibregl-ctrl-attrib-button { filter: invert(1); }
+}
+
+/* --- Map tools ----------------------------------------------------------
+ *
+ * The feed page's round buttons, in a row left of the zoom control; their
+ * panels open under them. The chip saying what the map is narrowed to sits top
+ * left, where the feed page has its filter chips, and the hover list moves
+ * under it while it shows.
+ */
+.gtfs-viewer .map-toolbar {
+  position: absolute;
+  top: 10px;
+  right: 50px;
+  z-index: 3;
+  display: flex;
+  gap: 8px;
+}
+.gtfs-viewer .map-fab {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 3px 5px -1px rgb(0 0 0 / 20%), 0 6px 10px 0 rgb(0 0 0 / 14%), 0 1px 18px 0 rgb(0 0 0 / 12%);
+}
+.gtfs-viewer .map-fab svg { width: 20px; height: 20px; fill: currentColor; }
+.gtfs-viewer .map-fab[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); }
+.gtfs-viewer .map-fab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.gtfs-viewer .map-panel {
+  position: absolute;
+  top: 56px;
+  right: 50px;
+  z-index: 4;
+  width: 290px;
+  max-width: calc(100% - 60px);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 6px 18px var(--shadow-color);
+  font-size: 13px;
+}
+.gtfs-viewer .map-panel[hidden] { display: none; }
+.gtfs-viewer .map-panel-title { font-weight: 700; }
+.gtfs-viewer .map-panel-hint { color: var(--muted); font-size: 12px; }
+.gtfs-viewer .map-panel select { width: 100%; font: inherit; padding: 4px; }
+.gtfs-viewer .map-segmented {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.gtfs-viewer .map-segmented button {
+  flex: 1;
+  border: none;
+  border-radius: 0;
+  padding: 5px 4px;
+  font-size: 12px;
+}
+.gtfs-viewer .map-segmented button + button { border-left: 1px solid var(--border); }
+.gtfs-viewer .map-segmented button.active { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+.gtfs-viewer .map-style-slider { display: flex; flex-direction: column; gap: 2px; }
+.gtfs-viewer .map-style-slider[hidden] { display: none; }
+.gtfs-viewer .map-style-slider input { width: 100%; accent-color: var(--accent); }
+.gtfs-viewer .map-switch { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.gtfs-viewer .map-switch input { accent-color: var(--accent); }
+.gtfs-viewer .map-switch.disabled { opacity: 0.5; cursor: default; }
+.gtfs-viewer .map-segmented[hidden] { display: none; }
+.gtfs-viewer .map-speed {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.gtfs-viewer .map-speed button {
+  border: none;
+  border-radius: 0;
+  font-size: 12px;
+}
+.gtfs-viewer .map-speed .map-speed-step {
+  width: 34px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.gtfs-viewer .map-speed .map-speed-step:disabled { opacity: 0.35; }
+.gtfs-viewer .map-speed .map-speed-value {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 3px 4px;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+.gtfs-viewer .map-speed .map-speed-value small { color: var(--muted, #666); font-size: 11px; }
+.gtfs-viewer .map-days button { padding: 5px 2px; }
+.gtfs-viewer .map-follow-panel { max-height: calc(100% - 72px); }
+.gtfs-viewer .map-periods {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 4px 0;
+}
+.gtfs-viewer .map-periods:empty { display: none; }
+.gtfs-viewer .map-follow-panel > :not(.map-periods) { flex-shrink: 0; }
+.gtfs-viewer .map-periods summary { padding: 4px 2px; cursor: pointer; }
+.gtfs-viewer .map-period-line {
+  display: inline-flex;
+  width: calc(100% - 16px);
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.gtfs-viewer .map-period-name { font-weight: 600; }
+.gtfs-viewer .map-times {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  gap: 4px;
+  padding: 2px 2px 8px;
+}
+.gtfs-viewer .map-time {
+  padding: 3px 2px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.2;
+}
+.gtfs-viewer .map-time small {
+  color: var(--muted);
+  font-size: 10px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gtfs-viewer .map-time.active { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
+.gtfs-viewer .map-time.active small { color: inherit; }
+.gtfs-viewer .map-follow-buttons { display: flex; gap: 6px; }
+.gtfs-viewer .map-follow-buttons button { flex: 1; }
+
+.gtfs-viewer .map-chip {
+  position: absolute;
+  top: 13px;
+  left: 10px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 330px);
+  min-width: 90px;
+  padding: 2px 2px 2px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--accent);
+  font-size: 13px;
+  box-shadow: 0 2px 8px var(--shadow-color);
+}
+.gtfs-viewer .map-chip[hidden] { display: none; }
+.gtfs-viewer [data-el="map-pane"]:has(.map-chip:not([hidden])) .map-hover { top: 50px; }
+/* Too narrow for the chip beside the tool buttons: it goes under them. */
+@container map-pane (max-width: 430px) {
+  .gtfs-viewer .map-chip { top: 54px; max-width: calc(100% - 70px); }
+  .gtfs-viewer [data-el="map-pane"]:has(.map-chip:not([hidden])) .map-hover { top: 92px; }
+}
+.gtfs-viewer .map-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gtfs-viewer .map-chip-clear {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+}
+.gtfs-viewer .map-chip-clear:hover { background: var(--accent-bg); }
+
+/* A measured segment's length, and the total at the last point. */
+.measure-label {
+  background: #ffffff;
+  color: #1c1e21;
+  border: 1px solid #2563eb;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font: 600 11.5px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.measure-label.measure-total { background: #2563eb; color: #ffffff; }
+.gtfs-viewer .map-coords-readout {
+  position: absolute;
+  left: 50%;
+  bottom: 44px;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 3px 8px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.map-coords-popup { display: flex; flex-direction: column; gap: 4px; font-size: 12px; padding-right: 12px; }
+.map-coords-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.map-coords-row code { font-size: 12px; user-select: all; white-space: nowrap; }
+.map-coords-row button { font-size: 11px; padding: 1px 6px; }
+
+/* The followed trip's vehicle: the tour's marker, in the tool's own colour. */
+.annotation-vehicle.follow-vehicle { background: #1c1e21; }
+.annotation-vehicle.follow-above .annotation-vehicle-text {
+  top: auto;
+  bottom: calc(100% + 8px);
+  right: auto;
+  transform: none;
+}
+.annotation-vehicle.follow-below .annotation-vehicle-text {
+  top: calc(100% + 8px);
+  bottom: auto;
+  right: auto;
+  transform: none;
+}
+.annotation-vehicle.follow-vehicle .annotation-vehicle-text { overflow: hidden; text-overflow: ellipsis; }
+
+/* Expanded: the map takes the content area; Back and the day stay above it. */
+.gtfs-viewer [data-el="content"][data-map-expanded]:not([data-layout="none"]) [data-el="browse-pane"] {
+  display: none;
+}
+.gtfs-viewer [data-el="content"][data-map-expanded]:not([data-layout="none"]) [data-el="map-pane"] {
+  flex: 1 1 auto;
+  border: none;
 }
 
 /* ------------------------------------------------------------------ Quality

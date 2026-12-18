@@ -41,6 +41,7 @@ export type FeatureCollection = Schemas["FeatureCollection"];
 export type DatasetManifest = Schemas["DatasetManifest"];
 export type Workspace = Schemas["WorkspaceResponse"];
 export type MapStatus = Schemas["MapStatus"];
+export type StopSpread = NonNullable<Schemas["StopSpread"]>;
 export type Overview = Schemas["OverviewResponse"];
 export type OverviewAgency = Schemas["OverviewAgency"];
 export type OverviewMode = Schemas["OverviewMode"];

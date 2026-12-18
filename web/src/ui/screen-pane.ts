@@ -86,11 +86,16 @@ export class ScreenPane {
     // is holding. Writing into a detached element is harmless.
     const pane = this.dom.el("screen-pane");
     pane.hidden = false;
-    pane.replaceChildren(node("div", { class: "explore-loading", text: "Reading the feed…" }));
+    pane.replaceChildren(
+      node("div", { class: "explore-loading", role: "status" }, [
+        node("div", { class: "quality-spinner", "aria-hidden": "true" }),
+        node("p", { text: "Reading the feed…" }),
+      ]),
+    );
 
     try {
-      const content = await this.build(view);
-      if (ticket !== this.token) return;
+      const content = await this.build(view, ticket);
+      if (content === null || ticket !== this.token) return;
       pane.replaceChildren(content);
       pane.scrollTop = 0;
     } catch (error) {
@@ -104,7 +109,8 @@ export class ScreenPane {
     }
   }
 
-  private async build(view: View): Promise<HTMLElement> {
+  /** Null when a newer view arrived while fetching: rendering it would still focus the map. */
+  private async build(view: View, ticket: number): Promise<HTMLElement | null> {
     const screen = this.find(view.screen);
     if (!screen) {
       // A hand-written URL, or a host that changed its screens between one
@@ -112,6 +118,7 @@ export class ScreenPane {
       return node("div", { class: "explore-error", text: `No view called "${view.screen}".` });
     }
     const data = await screen.fetch(this.source, view.argument, view.date ?? this.context.date);
+    if (ticket !== this.token) return null;
     return screen.render(data, this.context);
   }
 

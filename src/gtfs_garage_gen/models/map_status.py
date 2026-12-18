@@ -22,6 +22,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
 from typing import Any, ClassVar, Dict, List, Optional
+from gtfs_garage_gen.models.stop_spread import StopSpread
 try:
     from typing import Self
 except ImportError:
@@ -35,7 +36,8 @@ class MapStatus(BaseModel):
     routes: Optional[StrictStr] = Field(description="Path of `routes.pmtiles` on this server, when `ready`.")
     stops: Optional[StrictStr] = Field(description="Path of `stops.pmtiles` on this server, when `ready`.")
     detail: StrictStr = Field(description="Why the tiles are `unavailable` or `failed`; empty otherwise.")
-    __properties: ClassVar[List[str]] = ["state", "routes", "stops", "detail"]
+    spread: Optional[StopSpread] = None
+    __properties: ClassVar[List[str]] = ["state", "routes", "stops", "detail", "spread"]
 
     @field_validator('state')
     def state_validate_enum(cls, value):
@@ -81,6 +83,9 @@ class MapStatus(BaseModel):
             },
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of spread
+        if self.spread:
+            _dict['spread'] = self.spread.to_dict()
         # set to None if routes (nullable) is None
         # and model_fields_set contains the field
         if self.routes is None and "routes" in self.model_fields_set:
@@ -90,6 +95,11 @@ class MapStatus(BaseModel):
         # and model_fields_set contains the field
         if self.stops is None and "stops" in self.model_fields_set:
             _dict['stops'] = None
+
+        # set to None if spread (nullable) is None
+        # and model_fields_set contains the field
+        if self.spread is None and "spread" in self.model_fields_set:
+            _dict['spread'] = None
 
         return _dict
 
@@ -106,7 +116,8 @@ class MapStatus(BaseModel):
             "state": obj.get("state"),
             "routes": obj.get("routes"),
             "stops": obj.get("stops"),
-            "detail": obj.get("detail")
+            "detail": obj.get("detail"),
+            "spread": StopSpread.from_dict(obj.get("spread")) if obj.get("spread") is not None else None
         })
         return _obj
 

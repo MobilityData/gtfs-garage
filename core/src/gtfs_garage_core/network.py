@@ -447,7 +447,9 @@ def route_detail(feed: GtfsFeed, route_id: str, on_date: Date | None = None) -> 
         "patterns": _patterns(feed, route_id),
         "timetable": _timetable_shape(feed, route_id),
         "weekdays": weekday_profile(days),
-        "service_patterns": [pattern for pattern in service_patterns(days) if pattern["trips"]],
+        # Grouped by the route's own services, so a date where another route's
+        # service also runs is no different; odd days are kept apart instead.
+        "service_patterns": [pattern for pattern in service_patterns(days, odd_days_apart=True) if pattern["trips"]],
         "first_date": running[0]["service_date"] if running else None,
         "last_date": running[-1]["service_date"] if running else None,
         "days_running": len(running),

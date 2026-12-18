@@ -28,6 +28,11 @@ export function distanceMetres(a: Point, b: Point): number {
   return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+/** Metres as a reader reads them: whole metres under a kilometre, then km. */
+export function formatDistance(metres: number): string {
+  return metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toFixed(metres < 10_000 ? 2 : 1)} km`;
+}
+
 /** The length of a line through `points`, in metres. */
 export function lengthMetres(points: Point[]): number {
   let total = 0;

@@ -182,6 +182,10 @@ def daily_service(feed: GtfsFeed, route_id: str | None = None) -> list[dict[str,
         trips = "SELECT NULL AS service_id, 0 AS trips, [] AS routes WHERE FALSE"
     else:
         trips = _trips_per_service(feed, route_id)
+    # For a route, only the services it has trips in: dates are grouped into
+    # patterns by this list, and the whole feed's would make nearly every date
+    # its own pattern in a large feed, each listing thousands of services.
+    own = " AND c.service_id IS NOT NULL" if route_id is not None else ""
 
     # Every date in the window, not only the ones something runs on: a day with
     # no service is the single most useful thing a calendar can show, and a
@@ -197,7 +201,7 @@ def daily_service(feed: GtfsFeed, route_id: str | None = None) -> list[dict[str,
              counts AS ({trips})
         SELECT s.date,
                COALESCE(
-                   list_sort(list(DISTINCT d.service_id) FILTER (WHERE d.service_id IS NOT NULL)),
+                   list_sort(list(DISTINCT d.service_id) FILTER (WHERE d.service_id IS NOT NULL{own})),
                    []) AS services,
                CAST(COALESCE(SUM(COALESCE(c.trips, 0)), 0) AS BIGINT) AS trips,
                CAST(length(list_distinct(COALESCE(flatten(list(c.routes)), []))) AS BIGINT) AS routes
@@ -254,7 +258,25 @@ def _pattern_name(dates: list[Date], weekdays: Counter, services: list[str]) -> 
     return ", ".join(WEEKDAY_NAMES[day][:3] for day in WEEKDAY_ORDER if day in covered)
 
 
-def service_patterns(days: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _odd_weekdays(days: list[dict[str, Any]]) -> set[tuple[tuple[str, ...], int]]:
+    """(services, weekday) pairs where that weekday is rare for those services.
+
+    A weekday met at most a quarter as often as the services' most common one
+    is a day of another kind: the Friday a Sunday service ran on, a holiday
+    Monday. Kept apart, it is a pattern of its own rather than a weekday
+    folded into the usual one.
+    """
+    counts: dict[tuple[str, ...], Counter] = {}
+    for day in days:
+        counts.setdefault(tuple(day["services"]), Counter())[day["weekday"]] += 1
+    odd = set()
+    for services, weekdays in counts.items():
+        most = max(weekdays.values())
+        odd.update((services, weekday) for weekday, n in weekdays.items() if n * 4 <= most)
+    return odd
+
+
+def service_patterns(days: list[dict[str, Any]], *, odd_days_apart: bool = False) -> list[dict[str, Any]]:
     """Dates grouped by the exact set of services running on them.
 
     This is the transformation that makes a calendar legible: a feed with
@@ -266,11 +288,13 @@ def service_patterns(days: list[dict[str, Any]]) -> list[dict[str, Any]]:
     grouping is over at most a few thousand rows and belongs where it can be
     tested without a database.
     """
-    groups: dict[tuple[str, ...], dict[str, Any]] = {}
+    odd = _odd_weekdays(days) if odd_days_apart else set()
+    groups: dict[tuple[tuple[str, ...], int | None], dict[str, Any]] = {}
     for day in days:
-        key = tuple(day["services"])
+        services = tuple(day["services"])
+        key = (services, day["weekday"] if (services, day["weekday"]) in odd else None)
         group = groups.setdefault(
-            key, {"services": list(key), "dates": [], "weekdays": Counter(), "trips": 0, "routes": 0}
+            key, {"services": list(services), "dates": [], "weekdays": Counter(), "trips": 0, "routes": 0}
         )
         group["dates"].append(Date.fromisoformat(day["service_date"]))
         group["weekdays"][day["weekday"]] += 1

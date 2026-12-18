@@ -81,6 +81,16 @@ def test_service_patterns_name_the_days_a_route_runs(explore_feed: GtfsFeed) -> 
     assert names == ["Sundays", "3 Apr 2026"]
 
 
+def test_service_patterns_group_by_the_routes_own_services(explore_feed: GtfsFeed) -> None:
+    """The night service on Fridays and Saturdays belongs to another route: it
+    neither splits route 10's weekdays nor appears in its patterns."""
+    patterns = route_detail(explore_feed, "10")["service_patterns"]
+    assert [(p["name"], p["services"], p["days"]) for p in patterns] == [
+        ("Weekdays", ["WKDY"], 127),
+        ("Saturdays", ["SAT"], 26),
+    ]
+
+
 def test_a_route_reports_its_own_first_and_last_day(explore_feed: GtfsFeed) -> None:
     detail = route_detail(explore_feed, "RL")
     assert detail["first_date"] == "2026-01-04"

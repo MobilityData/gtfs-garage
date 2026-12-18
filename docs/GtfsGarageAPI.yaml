@@ -1914,6 +1914,51 @@ components:
         detail:
           type: string
           description: Why the tiles are `unavailable` or `failed`; empty otherwise.
+        spread:
+          $ref: "#/components/schemas/StopSpread"
+
+    StopSpread:
+      type: object
+      description: >-
+        Where the feed's stops are. A stop is far from the rest when no other
+        stop is within about 500 km, which is what a mistyped coordinate looks
+        like; the map hides those by default and frames on the others. Null
+        until the server has read the stops.
+      nullable: true
+      required: [bounds, far_stop_count, far_stops]
+      properties:
+        bounds:
+          type: array
+          nullable: true
+          minItems: 4
+          maxItems: 4
+          items:
+            type: number
+            format: double
+          description: "[west, south, east, north] of the stops not far from the rest; null with no placeable stops."
+        far_stop_count:
+          type: integer
+          description: How many stops are far from the rest.
+        far_stops:
+          type: array
+          description: The far stops, by id, at most 100.
+          items:
+            $ref: "#/components/schemas/FarStop"
+
+    FarStop:
+      type: object
+      required: [stop_id, stop_name, lat, lon]
+      properties:
+        stop_id:
+          type: string
+        stop_name:
+          type: string
+        lat:
+          type: number
+          format: double
+        lon:
+          type: number
+          format: double
 
     LoadProgress:
       type: object
