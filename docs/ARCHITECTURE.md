@@ -492,11 +492,14 @@ concurrently to be broken. Making the load run in a worker thread fixed the
 frozen interface and made this reachable, and streaming responses make it
 sharper still, because their cursor is still in use after the handler returns.
 
-**GeoJSON, not vector tiles.** mobilitydatabase.org serves pre-built PMTiles,
-which suits datasets published ahead of time. This tool opens whatever feed you
-hand it, so building tiles would mean running Tippecanoe on every load. MapLibre
-renders GeoJSON natively, which keeps the same look with no build step. If a feed
-ever proves too large to draw this way, generating real tiles is the upgrade path.
+**Tiles when tippecanoe is there, GeoJSON otherwise.** Once a feed opens, the
+server builds its routes and stops as PMTiles with tippecanoe in the background,
+and the map switches to them when they are ready; until then, and whenever no
+tiles come, it draws GeoJSON from the feed. The desktop app carries tippecanoe
+on macOS and Linux. tippecanoe has no Windows build
+([felt/tippecanoe#133](https://github.com/felt/tippecanoe/issues/133)), so on
+Windows, and in a pip install without it, the map always draws from the feed,
+and says so on the map: large feeds draw more slowly there.
 
 **The map is self-contained.** Route geometry comes from the feed's own
 `shapes.txt`, joined through `trips` to pick a representative shape per route and

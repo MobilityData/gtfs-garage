@@ -72,6 +72,8 @@ COORD_PRECISION = 6
 # catalog builder lifts the size limit instead, and a national feed then fails
 # outright: tippecanoe exits 110 having written no zoom at all. `-P` reads the
 # line-delimited input in parallel.
+# Where the desktop app's build puts tippecanoe, inside the bundle PyInstaller unpacks.
+TIPPECANOE_BUNDLE_DIR = "tippecanoe/bin"
 TIPPECANOE_ARGS = ["--force", "-zg", "--drop-densest-as-needed", "--extend-zooms-if-still-dropping", "-P", "--quiet"]
 
 
@@ -122,11 +124,17 @@ class MapTiles:
 
 
 def find_tippecanoe() -> str | None:
-    """The tippecanoe program: on PATH, or beside this Python, where pip puts it."""
+    """The tippecanoe program: the one a packaged app carries, on PATH, or beside this Python, where pip puts it."""
+    name = "tippecanoe.exe" if sys.platform == "win32" else "tippecanoe"
+    bundle = getattr(sys, "_MEIPASS", None)
+    if bundle:
+        bundled = Path(bundle) / TIPPECANOE_BUNDLE_DIR / name
+        if bundled.exists():
+            return str(bundled)
     found = shutil.which("tippecanoe")
     if found:
         return found
-    beside = Path(sys.executable).parent / ("tippecanoe.exe" if sys.platform == "win32" else "tippecanoe")
+    beside = Path(sys.executable).parent / name
     return str(beside) if beside.exists() else None
 
 

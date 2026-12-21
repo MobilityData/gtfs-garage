@@ -1913,7 +1913,9 @@ components:
           description: Path of `stops.pmtiles` on this server, when `ready`.
         detail:
           type: string
-          description: Why the tiles are `unavailable` or `failed`; empty otherwise.
+          description: >-
+            Why the tiles are `unavailable` or `failed`; empty otherwise. An
+            `unavailable` reason is written for the reader: the viewer shows it on the map.
         spread:
           $ref: "#/components/schemas/StopSpread"
 

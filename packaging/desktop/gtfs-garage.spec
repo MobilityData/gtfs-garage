@@ -22,6 +22,19 @@ if MACOS:
     shutil.copy(resources.files("gtfs_garage.desktop").joinpath("credits.html"), staging / "Credits.html")
     datas.append((str(staging / "Credits.html"), "."))
 
+# tippecanoe builds the map tiles. Its wheel carries the program as a file,
+# not a module, so it is collected by hand, with the libraries auditwheel put
+# beside it on Linux. There is no Windows build: the map draws from the feed.
+binaries = []
+if not WINDOWS:
+    import tippecanoe
+
+    package = Path(tippecanoe.__file__).parent
+    binaries.append((str(package / "bin" / "tippecanoe"), "tippecanoe/bin"))
+    libs = package.parent / "tippecanoe.libs"
+    if libs.is_dir():
+        binaries += [(str(lib), "tippecanoe.libs") for lib in libs.iterdir()]
+
 hiddenimports = (
     collect_submodules("uvicorn")
     + collect_submodules("gtfs_garage_core")
@@ -34,6 +47,7 @@ if not (MACOS or WINDOWS):
 
 a = Analysis(
     ["launch.py"],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     excludes=["tkinter", "pytest", "playwright", "linkml"],

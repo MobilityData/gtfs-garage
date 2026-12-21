@@ -1141,7 +1141,7 @@ export interface components {
             routes: string | null;
             /** @description Path of `stops.pmtiles` on this server, when `ready`. */
             stops: string | null;
-            /** @description Why the tiles are `unavailable` or `failed`; empty otherwise. */
+            /** @description Why the tiles are `unavailable` or `failed`; empty otherwise. An `unavailable` reason is written for the reader: the viewer shows it on the map. */
             detail: string;
             spread?: components["schemas"]["StopSpread"];
         };
