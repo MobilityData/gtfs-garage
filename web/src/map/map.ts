@@ -1265,6 +1265,9 @@ export class MapController {
     await this.source.geojsonStream(
       kind,
       (message) => {
+        // A source may still deliver after the abort, and a destroyed viewer
+        // has no markup left to report progress in.
+        if (signal.aborted) return;
         if (message.type === "header") {
           total = message.total;
           // Above a vertex budget the server sends every nth point of each
@@ -2145,15 +2148,21 @@ async function readable(tiles: NetworkTiles): Promise<boolean> {
   }
 }
 
-let pmtilesRegistered: Promise<void> | null = null;
+let pmtilesProtocol: Promise<import("pmtiles").Protocol> | null = null;
 
-/** The `pmtiles://` protocol, registered once for every map on the page. */
-function registerPmtiles(maplibregl: typeof MapLibre): Promise<void> {
-  pmtilesRegistered ??= import("pmtiles").then(({ Protocol }) => {
-    const protocol = new Protocol();
-    maplibregl.addProtocol("pmtiles", protocol.tile);
-  });
-  return pmtilesRegistered;
+/**
+ * The `pmtiles://` protocol, added again before every map that reads tiles.
+ *
+ * MapLibre keeps protocols in one table for the whole page, and a host's own
+ * map may remove `pmtiles` when it unmounts - the Mobility Database feed page
+ * does. Adding it only once would leave a viewer mounted after such a page
+ * unable to read its tiles, stuck on an empty world view. One `Protocol` is
+ * kept, so its cache of archive headers survives the re-adding.
+ */
+async function registerPmtiles(maplibregl: typeof MapLibre): Promise<void> {
+  pmtilesProtocol ??= import("pmtiles").then(({ Protocol }) => new Protocol());
+  const protocol = await pmtilesProtocol;
+  maplibregl.addProtocol("pmtiles", protocol.tile);
 }
 
 /** The viewer's `--bg` as `#rrggbb`, or null when it is not a plain hex colour. */
