@@ -22,6 +22,7 @@ import type {
   Overview,
   RouteDetail,
   RouteSummary,
+  RouteTripStarts,
   Timetable,
   ViewerSource,
   PageResponse,
@@ -325,6 +326,10 @@ export class ParquetSource implements ViewerSource {
 
   timetable(routeId: string, serviceDate: string, directionId?: string | null): Promise<Timetable> {
     return this.views().timetable(routeId, serviceDate, directionId);
+  }
+
+  routeTripStarts(routeId: string, limit: number): Promise<RouteTripStarts> {
+    return this.views().routeTripStarts(routeId, limit);
   }
 
   async tables(): Promise<TablesResponse> {

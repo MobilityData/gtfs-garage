@@ -201,6 +201,8 @@ export async function loadFollowPlan(
   tripId: string,
   far: FarFilter | null = null,
 ): Promise<FollowPlan | string> {
+  // The shape needs nothing from the calls: read alongside them.
+  const shapeRead = tripShape(source, null, tripId).catch(() => null);
   const calls = await tripCalls(source, null, tripId);
   if (calls.length < 2) return `Trip ${tripId} has fewer than two calls in stop_times.txt.`;
   const stops: FeatureCollection | null = await source.geojson("stops", [...new Set(calls.map((call) => call.stop))]).catch(() => null);
@@ -218,7 +220,7 @@ export async function loadFollowPlan(
   // and the shape's points out there are not followed.
   const kept = far ? placed.filter((call) => !far.stops.has(call.stop)) : placed;
   if (kept.length < 2) return `Fewer than two of trip ${tripId}'s stops have a position in this feed.`;
-  let shape = await tripShape(source, null, tripId).catch(() => null);
+  let shape = await shapeRead;
   if (shape && far) {
     const keep = shape.line.map((point) => far.near(point));
     shape = {

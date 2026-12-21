@@ -338,6 +338,38 @@ export function directionsSql(catalogue: Catalogue, routeId: string): string | n
  * filtered scan over range requests, so the patterns and the timetable are
  * computed from the same CTE.
  */
+/**
+ * A route's trips, `limit + 1` of them by id so a caller can tell there are
+ * more, each with its earliest scheduled time: one pass over stop_times
+ * rather than a query per batch of trips.
+ */
+export function routeTripStartsSql(catalogue: Catalogue, routeId: string, limit: number): string | null {
+  if (!has(catalogue, "trips", "trip_id", "route_id")) return null;
+  const times = ["departure_time", "arrival_time"].filter((name) => has(catalogue, "stop_times", name));
+  const timed = has(catalogue, "stop_times", "trip_id") && times.length > 0;
+  const guarded = (name: string) => `CASE WHEN st.${name} IS NULL OR st.${name} = '' THEN NULL ELSE ${seconds(`st.${name}`)} END`;
+  const starts = timed
+    ? `SELECT st.trip_id, min(COALESCE(${times.map(guarded).join(", ")})) AS start
+        FROM ${catalogue.file("stop_times")} st
+        WHERE st.trip_id IN (SELECT trip_id FROM route_trips)
+        GROUP BY st.trip_id`
+    : "SELECT NULL AS trip_id, NULL::BIGINT AS start WHERE false";
+  return `
+    WITH route_trips AS (
+        SELECT trip_id, ${column(catalogue, "trips", "direction_id")}, ${column(catalogue, "trips", "trip_headsign")},
+               ${column(catalogue, "trips", "service_id")}
+        FROM ${catalogue.file("trips")}
+        WHERE route_id = ${literal(routeId)} AND trip_id IS NOT NULL
+        ORDER BY trip_id
+        LIMIT ${limit + 1}
+    ),
+    starts AS (${starts})
+    SELECT rt.trip_id, rt.direction_id, rt.trip_headsign, rt.service_id, s.start
+    FROM route_trips rt LEFT JOIN starts s USING (trip_id)
+    ORDER BY rt.trip_id
+  `;
+}
+
 export function routeStopTimesSql(catalogue: Catalogue, routeId: string, maxPatterns: number): string | null {
   if (!has(catalogue, "stop_times", "trip_id", "stop_id", "stop_sequence")) return null;
   if (!has(catalogue, "trips", "route_id")) return null;
