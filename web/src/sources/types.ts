@@ -41,6 +41,20 @@ export type FeatureCollection = Schemas["FeatureCollection"];
 export type DatasetManifest = Schemas["DatasetManifest"];
 export type Workspace = Schemas["WorkspaceResponse"];
 export type MapStatus = Schemas["MapStatus"];
+/** A route's trips for the follow tool; see `ViewerSource.routeTripStarts`. */
+export interface RouteTripStarts {
+  trips: {
+    trip_id: string;
+    direction_id: string | null;
+    trip_headsign: string | null;
+    service_id: string | null;
+    /** The earliest call's time, in seconds after midnight of the service day; null when none has one. */
+    start: number | null;
+  }[];
+  /** The route has more than `limit` trips. */
+  truncated: boolean;
+}
+
 export type StopSpread = NonNullable<Schemas["StopSpread"]>;
 export type Overview = Schemas["OverviewResponse"];
 export type OverviewAgency = Schemas["OverviewAgency"];
@@ -136,6 +150,12 @@ export interface ViewerSource extends GtfsSource {
    * contract keeps every view it had and simply does not offer this one.
    */
   timetable?(routeId: string, serviceDate: string, directionId?: string | null): Promise<Timetable>;
+  /**
+   * A route's trips with each one's first departure, at most `limit` of them,
+   * in one pass: what the map's follow tool lists. Optional on its own; a
+   * source without it is read through `query`, page by page.
+   */
+  routeTripStarts?(routeId: string, limit: number): Promise<RouteTripStarts>;
   /**
    * The open feed's map tiles, where its backend builds them: the local
    * application does, after a feed opens. Paths in the answer are absolute URLs.

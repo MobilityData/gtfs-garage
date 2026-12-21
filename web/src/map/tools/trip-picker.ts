@@ -232,6 +232,22 @@ export interface RouteTrips {
  * reading rather than scanning on for nobody.
  */
 export async function routeTrips(source: ViewerSource, routeId: string, isCurrent: () => boolean = () => true): Promise<RouteTrips> {
+  // One query where the source has it: a page-by-page read of stop_times is
+  // several passes over it, seconds on a large feed read over the network.
+  const read = source.routeTripStarts ? await source.routeTripStarts(routeId, TRIP_CHOICES).catch(() => null) : null;
+  if (read) {
+    const trips = read.trips
+      .map((trip) => ({
+        tripId: (trip.trip_id ?? "").trim(),
+        direction: (trip.direction_id ?? "").trim(),
+        headsign: (trip.trip_headsign ?? "").trim(),
+        service: (trip.service_id ?? "").trim(),
+        start: trip.start,
+      }))
+      .filter((trip) => trip.tripId);
+    const weekdays = await serviceWeekdays(source, [...new Set(trips.map((trip) => trip.service).filter(Boolean))], isCurrent);
+    return { trips: trips.map((trip) => ({ ...trip, runs: weekdays.get(trip.service) ?? null })), truncated: read.truncated };
+  }
   let columns: string[] = [];
   const rows: (string | null)[][] = [];
   let truncated = false;

@@ -7,7 +7,8 @@ import { formatCoordinates, nearestStop } from "./coords";
 import { buildingSource, buildingsLayer } from "./style";
 import { followPlan, followZoom, labelPlacement, paceLabel, playDuration } from "./follow";
 import { FOLLOW_SPEEDS, speedLabel } from "./controls";
-import { dayOptions, defaultDay, directions, periods } from "./trip-picker";
+import { dayOptions, defaultDay, directions, periods, routeTrips } from "./trip-picker";
+import type { ViewerSource } from "../../sources/types";
 import { measurement } from "./ruler";
 import { DEFAULT_MAP_STYLE, parseStyle, stopRadius, styleChanges, type MapStyleSettings } from "./style";
 
@@ -239,6 +240,33 @@ describe("trip picker", () => {
   it("opens weekday chips on the viewer's date", () => {
     const options = dayOptions([trip("a", "0", "X", 1, "WK", [true, true, true, true, true, true, true])], [], null);
     expect(defaultDay(options, "2026-10-10", new Date(2026, 11, 17))?.label).toBe("Sat");
+  });
+
+  it("reads a route's trips in one call where the source offers it, and stop_times not at all", async () => {
+    const asked: string[] = [];
+    const source = {
+      routeTripStarts: async (routeId: string, limit: number) => {
+        asked.push(`starts ${routeId} ${limit}`);
+        return {
+          trips: [
+            { trip_id: "T1", direction_id: "0", trip_headsign: "Hilltop", service_id: "WK", start: 6 * 3600 },
+            { trip_id: "T2", direction_id: null, trip_headsign: null, service_id: null, start: null },
+          ],
+          truncated: true,
+        };
+      },
+      query: async (table: string) => {
+        asked.push(table);
+        return { columns: ["service_id", ...["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]], rows: [["WK", "1", "1", "1", "1", "1", "0", "0"]] };
+      },
+    } as unknown as ViewerSource;
+    const read = await routeTrips(source, "R1");
+    expect(asked).toEqual(["starts R1 5000", "calendar"]);
+    expect(read.truncated).toBe(true);
+    expect(read.trips).toEqual([
+      trip("T1", "0", "Hilltop", 6 * 3600),
+      trip("T2", "", "", null, "", null),
+    ]);
   });
 
   it("cuts a day into parts, noting short workings and same-time services", () => {

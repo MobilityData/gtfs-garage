@@ -601,7 +601,16 @@ export class MapController {
     if (!this.state.mapDataLoaded) {
       void this.refresh().catch((error) => console.error("Map layers failed to load:", error));
     }
+    // Framing asked for while hidden; it waits for the draw just started.
+    const frame = this.pendingFrame;
+    if (frame) {
+      this.pendingFrame = null;
+      void this.frameFocus(frame.routeIds, frame.options).catch((error) => console.error("Map framing failed:", error));
+    }
   }
+
+  /** A `frameFocus` asked for while the map was hidden, done when it is shown. */
+  private pendingFrame: { routeIds: string[]; options: { stopsOnly?: boolean } } | null = null;
 
   private async setSourceData(id: SourceId, data: unknown): Promise<void> {
     await this.ready;
@@ -640,12 +649,15 @@ export class MapController {
     extra?: FeatureCollection | null,
     isolate = true,
     stopIds: string[] = [],
+    reveal = false,
   ): Promise<FocusResult> {
     await this.ready;
-    // Asked to show something, so show the map - and wait for the first draw if
-    // it is still running, since a filter set before the layer exists applies
-    // to nothing.
-    if (routeIds && !this.isVisible()) this.setVisible(true);
+    // Shown only when the reader asked to see this on the map. Opening a
+    // route's screen is not that: a map the reader hid stays hidden, and the
+    // focus is set on it all the same, for when it is shown.
+    if (reveal && routeIds && !this.isVisible()) this.setVisible(true);
+    // Any held framing belonged to the focus being replaced.
+    this.pendingFrame = null;
     const drawing = routeIds !== null && routeIds.length > 0;
     // A key per call: an older focus returning early must not clear a newer one's.
     const working = `focus:${++this.focusCalls}`;
@@ -1004,6 +1016,12 @@ export class MapController {
    */
   async frameFocus(routeIds: string[], options: { stopsOnly?: boolean } = {}): Promise<void> {
     await this.ready;
+    // A hidden map has no size to frame in: held until it is shown.
+    if (!this.isVisible()) {
+      this.pendingFrame = { routeIds, options };
+      return;
+    }
+    this.pendingFrame = null;
     // A deep link opens a route while the feed's geometry is still streaming;
     // framing before it lands would frame nothing.
     if (this.pendingRefresh) await this.pendingRefresh;
@@ -1265,6 +1283,9 @@ export class MapController {
     await this.source.geojsonStream(
       kind,
       (message) => {
+        // A source may still deliver after the abort, and a destroyed viewer
+        // has no markup left to report progress in.
+        if (signal.aborted) return;
         if (message.type === "header") {
           total = message.total;
           // Above a vertex budget the server sends every nth point of each
@@ -2145,15 +2166,21 @@ async function readable(tiles: NetworkTiles): Promise<boolean> {
   }
 }
 
-let pmtilesRegistered: Promise<void> | null = null;
+let pmtilesProtocol: Promise<import("pmtiles").Protocol> | null = null;
 
-/** The `pmtiles://` protocol, registered once for every map on the page. */
-function registerPmtiles(maplibregl: typeof MapLibre): Promise<void> {
-  pmtilesRegistered ??= import("pmtiles").then(({ Protocol }) => {
-    const protocol = new Protocol();
-    maplibregl.addProtocol("pmtiles", protocol.tile);
-  });
-  return pmtilesRegistered;
+/**
+ * The `pmtiles://` protocol, added again before every map that reads tiles.
+ *
+ * MapLibre keeps protocols in one table for the whole page, and a host's own
+ * map may remove `pmtiles` when it unmounts - the Mobility Database feed page
+ * does. Adding it only once would leave a viewer mounted after such a page
+ * unable to read its tiles, stuck on an empty world view. One `Protocol` is
+ * kept, so its cache of archive headers survives the re-adding.
+ */
+async function registerPmtiles(maplibregl: typeof MapLibre): Promise<void> {
+  pmtilesProtocol ??= import("pmtiles").then(({ Protocol }) => new Protocol());
+  const protocol = await pmtilesProtocol;
+  maplibregl.addProtocol("pmtiles", protocol.tile);
 }
 
 /** The viewer's `--bg` as `#rrggbb`, or null when it is not a plain hex colour. */

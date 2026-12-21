@@ -21,6 +21,7 @@ import type {
   Overview,
   RouteDetail,
   RouteSummary,
+  RouteTripStarts,
   Timetable,
 } from "../types";
 import {
@@ -48,6 +49,7 @@ import {
   routeRowSql,
   routeStopTimesSql,
   routeTimetableSql,
+  routeTripStartsSql,
   timeColumns,
   stopNamesSql,
   type Catalogue,
@@ -143,6 +145,7 @@ export interface Explore {
   routes(serviceDate?: string): Promise<RouteSummary[]>;
   route(routeId: string, serviceDate?: string): Promise<RouteDetail>;
   timetable(routeId: string, serviceDate: string, directionId?: string | null): Promise<Timetable>;
+  routeTripStarts(routeId: string, limit: number): Promise<RouteTripStarts>;
 }
 
 export class UnknownRouteError extends Error {}
@@ -353,6 +356,19 @@ export function createExplore(run: Run, catalogue: Catalogue): Explore {
         trips: num(row.trips),
         services: num(row.services),
       }));
+    },
+
+    async routeTripStarts(routeId: string, limit: number): Promise<RouteTripStarts> {
+      const query = routeTripStartsSql(catalogue, routeId, limit);
+      const rows = query ? await run(query) : [];
+      const trips = rows.slice(0, limit).map((row) => ({
+        trip_id: String(row.trip_id),
+        direction_id: text(row.direction_id),
+        trip_headsign: text(row.trip_headsign),
+        service_id: text(row.service_id),
+        start: row.start === null || row.start === undefined ? null : num(row.start),
+      }));
+      return { trips, truncated: rows.length > limit };
     },
 
     async route(routeId: string, serviceDate?: string): Promise<RouteDetail> {
