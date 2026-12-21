@@ -320,6 +320,9 @@ def _wait(runs: list[tuple[subprocess.Popen, Path, Path]], cancel: threading.Eve
             log.unlink(missing_ok=True)
 
 
+STOP_PROPERTIES = ("stop_code", "stop_name", "stop_url", "wheelchair_boarding", "location_type")
+
+
 class _MapSql:
     """The feature queries, written against whichever columns the feed has."""
 
@@ -355,17 +358,16 @@ class _MapSql:
     def prepare_stops(self) -> None:
         """Every stop with a position. Blank or unreadable coordinates leave a stop off the map."""
         if not self.has("stops", "stop_id", "stop_lat", "stop_lon"):
+            # The same columns as a placed stop, so the later queries need no case of their own.
+            blank = ", ".join(f"NULL::VARCHAR AS {c}" for c in STOP_PROPERTIES)
             self.temp(
                 "_map_stops",
-                "SELECT NULL::VARCHAR AS stop_id, NULL::DOUBLE AS lat, NULL::DOUBLE AS lon,"
-                " NULL::VARCHAR AS stop_name, false AS far WHERE false",
+                f"SELECT NULL::VARCHAR AS stop_id, NULL::DOUBLE AS lat, NULL::DOUBLE AS lon, {blank},"
+                " false AS far WHERE false",
             )
             self.temp("_map_near_cells", "SELECT NULL::BIGINT AS cy, NULL::BIGINT AS cx WHERE false")
             return
-        extra = ", ".join(
-            f"{self.text('stops', c, 's')} AS {c}"
-            for c in ("stop_code", "stop_name", "stop_url", "wheelchair_boarding", "location_type")
-        )
+        extra = ", ".join(f"{self.text('stops', c, 's')} AS {c}" for c in STOP_PROPERTIES)
         self.temp(
             "_map_stops_placed",
             f"""

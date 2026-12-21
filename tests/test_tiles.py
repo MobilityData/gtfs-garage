@@ -175,6 +175,21 @@ def test_stops_alone_for_a_feed_with_no_route_geometry(tmp_path):
     assert not (tmp_path / "map" / "routes.pmtiles").exists()
 
 
+@needs_tippecanoe
+def test_a_feed_with_no_stop_positions_gets_no_tiles(tmp_path):
+    source = tmp_path / "feed"
+    shutil.copytree(DATA / "mini-gtfs", source)
+    (source / "shapes.txt").unlink()
+    (source / "stops.txt").write_text("stop_id,stop_name\nA,Alpha\nB,Beta\n", encoding="utf-8")
+    feed = GtfsFeed(source)
+    try:
+        built = build_map(feed.con, feed.tables, tmp_path / "map")
+    finally:
+        feed.close()
+    assert built.routes is None and built.stops is None
+    assert built.stop_features == 0
+
+
 def test_says_when_tippecanoe_is_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(tiles_module, "find_tippecanoe", lambda: None)
     feed = GtfsFeed(DATA / "mini-gtfs")
