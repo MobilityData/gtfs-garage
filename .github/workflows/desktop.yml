@@ -4,7 +4,8 @@ name: Desktop app
 # scripts/package-desktop.sh - the same script as a local build - and runs each
 # packaged app's self-test and UI test: its real window opens a local feed,
 # clicks through the main screens and closes without crashing. On a pull
-# request the files are kept for a week so reviewers can try them; release.yml
+# request the files are kept for a week, linked from one comment on the pull
+# request that each push updates, so reviewers can try them; release.yml
 # calls this to attach them to a release.
 #
 # The macOS app is signed and notarized for a release, a manual run with
@@ -128,3 +129,66 @@ jobs:
           path: build/desktop/release/*
           if-no-files-found: error
           retention-days: 7
+
+  # One comment per pull request, edited in place: each push rebuilds the files
+  # and replaces the links, so reviewers always find the latest build in the
+  # same spot. Skipped for forks, whose token cannot write comments.
+  comment:
+    name: Link the builds on the pull request
+    needs: package
+    if: >-
+      !cancelled() && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pull-requests: write
+    steps:
+      - name: Post or update the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          PACKAGED: ${{ needs.package.result }}
+        run: |
+          # A slower run for an older push must not replace a newer one's links.
+          latest=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)
+          if [ "$latest" != "$SHA" ]; then
+            echo "A newer push ($latest) is building; leaving the comment to it."
+            exit 0
+          fi
+
+          marker="<!-- desktop-builds -->"
+          run_url="https://github.com/$REPO/actions/runs/$RUN_ID"
+          rows=$(gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts" --jq \
+            ".artifacts[] | select(.name | startswith(\"desktop-\"))
+             | \"| \(.name | ltrimstr(\"desktop-\")) | [Download]($run_url/artifacts/\(.id)) | \(.size_in_bytes / 1048576 | floor) MB |\"")
+          failed=""
+          if [ "$PACKAGED" != "success" ]; then
+            failed="Some platforms failed to build; see [the run]($run_url)."
+          fi
+
+          body=$(printf '%s\n' \
+            "$marker" \
+            "### Desktop builds" \
+            "" \
+            "For ${SHA:0:7}, from [this run]($run_url). Kept 7 days; this comment is updated on every push. Downloading needs a GitHub login." \
+            "" \
+            "| Platform | File | Size |" \
+            "| --- | --- | --- |" \
+            "$rows" \
+            "" \
+            "$failed" \
+            "The macOS app is signed and notarized. If the run warns that no Apple certificate was available, it is unsigned: right-click it and choose Open the first time.")
+
+          existing=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq \
+            ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -1)
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -f body="$body" >/dev/null
+            echo "Updated comment $existing"
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -f body="$body" >/dev/null
+            echo "Posted a new comment"
+          fi

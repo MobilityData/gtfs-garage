@@ -189,6 +189,13 @@ jobs:
     needs: plan
     if: needs.plan.outputs.github == 'true'
     uses: ./.github/workflows/desktop.yml
+    # A called workflow's jobs may not ask for more than this grants, even when
+    # skipped: desktop.yml's pull request comment job (never run for a release)
+    # asks for actions: read and pull-requests: write.
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
     with:
       sign: true
     secrets: inherit
