@@ -601,7 +601,16 @@ export class MapController {
     if (!this.state.mapDataLoaded) {
       void this.refresh().catch((error) => console.error("Map layers failed to load:", error));
     }
+    // Framing asked for while hidden; it waits for the draw just started.
+    const frame = this.pendingFrame;
+    if (frame) {
+      this.pendingFrame = null;
+      void this.frameFocus(frame.routeIds, frame.options).catch((error) => console.error("Map framing failed:", error));
+    }
   }
+
+  /** A `frameFocus` asked for while the map was hidden, done when it is shown. */
+  private pendingFrame: { routeIds: string[]; options: { stopsOnly?: boolean } } | null = null;
 
   private async setSourceData(id: SourceId, data: unknown): Promise<void> {
     await this.ready;
@@ -640,12 +649,15 @@ export class MapController {
     extra?: FeatureCollection | null,
     isolate = true,
     stopIds: string[] = [],
+    reveal = false,
   ): Promise<FocusResult> {
     await this.ready;
-    // Asked to show something, so show the map - and wait for the first draw if
-    // it is still running, since a filter set before the layer exists applies
-    // to nothing.
-    if (routeIds && !this.isVisible()) this.setVisible(true);
+    // Shown only when the reader asked to see this on the map. Opening a
+    // route's screen is not that: a map the reader hid stays hidden, and the
+    // focus is set on it all the same, for when it is shown.
+    if (reveal && routeIds && !this.isVisible()) this.setVisible(true);
+    // Any held framing belonged to the focus being replaced.
+    this.pendingFrame = null;
     const drawing = routeIds !== null && routeIds.length > 0;
     // A key per call: an older focus returning early must not clear a newer one's.
     const working = `focus:${++this.focusCalls}`;
@@ -1004,6 +1016,12 @@ export class MapController {
    */
   async frameFocus(routeIds: string[], options: { stopsOnly?: boolean } = {}): Promise<void> {
     await this.ready;
+    // A hidden map has no size to frame in: held until it is shown.
+    if (!this.isVisible()) {
+      this.pendingFrame = { routeIds, options };
+      return;
+    }
+    this.pendingFrame = null;
     // A deep link opens a route while the feed's geometry is still streaming;
     // framing before it lands would frame nothing.
     if (this.pendingRefresh) await this.pendingRefresh;

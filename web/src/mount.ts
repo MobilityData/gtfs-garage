@@ -380,6 +380,8 @@ export interface MapHandle {
     extra?: FeatureCollection | null,
     isolate?: boolean,
     stopIds?: string[],
+    /** Show the map if the reader hid it: for a reader's own "show on map", not for opening a screen. */
+    reveal?: boolean,
   ): Promise<FocusResult>;
   /**
    * Frame the map on what the focus is showing. `stopsOnly` frames on the

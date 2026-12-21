@@ -147,7 +147,8 @@ export class FilesMap {
 
   /** A row's map button: draw that row's thing until the view changes. */
   pick(selection: MapSelection): void {
-    void this.show(selection);
+    // Asked for on the map, so a map the reader hid is shown for it.
+    void this.show(selection, true);
   }
 
   /** An Explore screen took the pane; it sets the map's focus itself. */
@@ -157,7 +158,7 @@ export class FilesMap {
     this.toggle.hidden = true;
   }
 
-  private async show(selection: MapSelection | null): Promise<void> {
+  private async show(selection: MapSelection | null, reveal = false): Promise<void> {
     const ticket = (this.ticket += 1);
     this.selection = selection;
     this.toggle.hidden = !selection;
@@ -172,13 +173,13 @@ export class FilesMap {
     if (ticket !== this.ticket) return;
     this.extra = extra;
     this.stopIds = stopIds;
-    await this.draw(true);
+    await this.draw(true, reveal);
   }
 
-  private async draw(frame: boolean): Promise<void> {
+  private async draw(frame: boolean, reveal = false): Promise<void> {
     const selection = this.selection;
     if (!selection) return;
-    await this.map.focusRoutes(selection.routeIds, this.extra, !this.showNetwork, this.stopIds);
+    await this.map.focusRoutes(selection.routeIds, this.extra, !this.showNetwork, this.stopIds, reveal);
     if (frame) {
       // A stop or two is framed on the stops: framing a lone stop together
       // with nothing else would zoom to it, but a route's stops are framed
