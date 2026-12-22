@@ -126,6 +126,8 @@ export class MapController {
 
   /** The host gave tiles that could not be read, so the network is drawn from the data. */
   tilesUnreadable = false;
+  /** See `MapHandle.noteNoTiles`. */
+  private noTilesNote: string | null = null;
 
   /** Layers the server thinned to fit, and by how much. */
   private readonly simplifiedLayers = new Map<GeoJsonKind, number>();
@@ -364,6 +366,11 @@ export class MapController {
     this.applyStyle();
     if (this.measurePoints) void this.drawMeasure();
     this.drawFollow(this.followPassed);
+  }
+
+  /** See `MapHandle.noteNoTiles`. Shown with the other notes once the network is drawn. */
+  noteNoTiles(note: string | null): void {
+    this.noTilesNote = note;
   }
 
   /**
@@ -1373,6 +1380,7 @@ export class MapController {
   private simplificationNote(): string {
     const notes: string[] = [];
     if (this.tilesUnreadable) notes.push("The map tiles for this dataset could not be read, so the network is drawn from the feed.");
+    if (this.noTilesNote) notes.push(this.noTilesNote);
     const reduced = [...this.simplifiedLayers.keys()].map((kind) => LAYER_NOUNS[kind]);
     const isolatedWithShapes = this.isolating && (this.focus?.extra?.features.length ?? 0) > 0;
     if (reduced.length && !isolatedWithShapes) {

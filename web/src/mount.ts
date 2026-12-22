@@ -358,6 +358,8 @@ export interface MapHandle {
    * them less the ones far from the rest, which it hides behind a notice.
    */
   useSpread?(spread: StopSpread | null): void;
+  /** Why the host built no tiles, said on the map beside the network it draws from the feed; null for none. */
+  noteNoTiles?(note: string | null): void;
   /** Say on the map that something is loading (`text`), or done (`null`). */
   setWorking?(key: string, text: string | null): void;
   /** What a route popup's "Open route" link does; null leaves the link out. */
@@ -1111,8 +1113,10 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
       `Building the map for this feed… ${Math.round((performance.now() - started) / 1000)} s. Large feeds take a minute or two.`;
     let status = await source.mapStatus().catch(() => null);
     if (!current()) return;
+    const noTiles = (s: MapStatus | null): string | null => (s?.state === "unavailable" && s.detail) || null;
     map.waitForTiles?.(status?.state === "building" ? waiting() : null);
     map.useSpread?.(status?.spread ?? null);
+    map.noteNoTiles?.(noTiles(status));
     await map.useTiles(tilesOf(status));
     if (!current()) return;
     await map.refresh();
@@ -1127,6 +1131,7 @@ export async function mount(root: Element, options: ViewerOptions = {}): Promise
     // Ready, or not coming: either way the map draws again, from tiles or the source.
     map.waitForTiles?.(null);
     map.useSpread?.(status?.spread ?? null);
+    map.noteNoTiles?.(noTiles(status));
     await map.useTiles(tilesOf(status));
     if (!current()) return;
     await map.refresh();

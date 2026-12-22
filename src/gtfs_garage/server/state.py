@@ -9,6 +9,7 @@ process do not share a feed.
 from __future__ import annotations
 
 import shutil
+import sys
 import threading
 import time
 import urllib.error
@@ -114,6 +115,13 @@ MAP_BUILDING = "building"
 MAP_READY = "ready"
 MAP_UNAVAILABLE = "unavailable"
 MAP_FAILED = "failed"
+
+# Shown on the map, so they speak to the reader. tippecanoe has no Windows build.
+NO_TILES_ON_WINDOWS = (
+    "Map tiles are not built on Windows, so the map is drawn from the feed. Large feeds draw more slowly."
+)
+NO_FEATURES = "The feed has no route lines or stops for map tiles, so the map is drawn from the feed."
+NO_TIPPECANOE = "tippecanoe is not installed, so the map is drawn from the feed. Large feeds draw more slowly."
 
 
 @dataclass
@@ -317,7 +325,8 @@ class FeedRegistry:
             self._map = self._finished(MapJob(slot.id, MAP_BUILDING), existing)
             return
         if find_tippecanoe() is None:
-            self._map = MapJob(slot.id, MAP_UNAVAILABLE, "tippecanoe is not installed.")
+            detail = NO_TILES_ON_WINDOWS if sys.platform == "win32" else NO_TIPPECANOE
+            self._map = MapJob(slot.id, MAP_UNAVAILABLE, detail)
             # The map draws from the feed instead, and still frames on the stops
             # and hides the far ones. A fraction of a second on a national feed.
             try:
@@ -356,7 +365,7 @@ class FeedRegistry:
         if tiles.routes and tiles.stops:
             job.state = MAP_READY
         else:
-            job.state, job.detail = MAP_UNAVAILABLE, "The feed has no routes or stops to draw as tiles."
+            job.state, job.detail = MAP_UNAVAILABLE, NO_FEATURES
         return job
 
     def map_status(self) -> MapJob:

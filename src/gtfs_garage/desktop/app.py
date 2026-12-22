@@ -43,6 +43,7 @@ from gtfs_garage import __version__
 from gtfs_garage.desktop import updates
 from gtfs_garage.quality.saved_guides import guides_directory
 from gtfs_garage.server.app import create_app, frontend_is_built
+from gtfs_garage_core.tiles import find_tippecanoe
 
 HOST = "127.0.0.1"
 STARTUP_TIMEOUT_S = 30
@@ -111,6 +112,9 @@ def self_test(feed: str) -> int:
         failures.append("HTTPS cannot use the system's certificates in this build")
     if not frontend_is_built():
         failures.append("the interface is missing from this build")
+    # tippecanoe has no Windows build; there the map draws from the feed.
+    if getattr(sys, "frozen", False) and sys.platform != "win32" and find_tippecanoe() is None:
+        failures.append("tippecanoe is missing from this build, so it cannot build map tiles")
     with tempfile.TemporaryDirectory(prefix="gtfs-garage-self-test-") as workdir:
         server, thread, url = start_server(feed, workdir=workdir)
         try:

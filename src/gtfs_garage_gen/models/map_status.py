@@ -35,7 +35,7 @@ class MapStatus(BaseModel):
     state: StrictStr = Field(description="`building` while the server works on them; `ready` once both files exist; `unavailable` when this server cannot build tiles (no tippecanoe) or the feed has no routes to draw; `failed` when the build did not finish.")
     routes: Optional[StrictStr] = Field(description="Path of `routes.pmtiles` on this server, when `ready`.")
     stops: Optional[StrictStr] = Field(description="Path of `stops.pmtiles` on this server, when `ready`.")
-    detail: StrictStr = Field(description="Why the tiles are `unavailable` or `failed`; empty otherwise.")
+    detail: StrictStr = Field(description="Why the tiles are `unavailable` or `failed`; empty otherwise. An `unavailable` reason is written for the reader: the viewer shows it on the map.")
     spread: Optional[StopSpread] = None
     __properties: ClassVar[List[str]] = ["state", "routes", "stops", "detail", "spread"]
 

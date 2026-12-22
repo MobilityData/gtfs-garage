@@ -175,6 +175,21 @@ def test_stops_alone_for_a_feed_with_no_route_geometry(tmp_path):
     assert not (tmp_path / "map" / "routes.pmtiles").exists()
 
 
+@needs_tippecanoe
+def test_a_feed_with_no_stop_positions_gets_no_tiles(tmp_path):
+    source = tmp_path / "feed"
+    shutil.copytree(DATA / "mini-gtfs", source)
+    (source / "shapes.txt").unlink()
+    (source / "stops.txt").write_text("stop_id,stop_name\nA,Alpha\nB,Beta\n", encoding="utf-8")
+    feed = GtfsFeed(source)
+    try:
+        built = build_map(feed.con, feed.tables, tmp_path / "map")
+    finally:
+        feed.close()
+    assert built.routes is None and built.stops is None
+    assert built.stop_features == 0
+
+
 def test_says_when_tippecanoe_is_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(tiles_module, "find_tippecanoe", lambda: None)
     feed = GtfsFeed(DATA / "mini-gtfs")
@@ -410,3 +425,27 @@ def test_without_tippecanoe_the_map_status_still_names_the_far_stops(tmp_path, m
         status = client.get("/api/map").json()
     assert status["state"] == "unavailable"
     assert [stop["stop_id"] for stop in status["spread"]["far_stops"]] == ["FAR"]
+
+
+def test_a_packaged_app_runs_the_tippecanoe_it_carries(tmp_path, monkeypatch):
+    bundled = tmp_path / tiles_module.TIPPECANOE_BUNDLE_DIR / "tippecanoe"
+    bundled.parent.mkdir(parents=True)
+    bundled.write_text("")
+    monkeypatch.setattr(tiles_module.sys, "_MEIPASS", str(tmp_path), raising=False)
+    monkeypatch.setattr(tiles_module.sys, "platform", "darwin")
+    assert find_tippecanoe() == str(bundled)
+
+
+def test_on_windows_the_map_says_why_it_has_no_tiles(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from gtfs_garage.server import state
+    from gtfs_garage.server.app import create_app
+
+    monkeypatch.setattr(state, "find_tippecanoe", lambda: None)
+    monkeypatch.setattr(state.sys, "platform", "win32")
+    _far_feed(tmp_path / "feed")
+    with TestClient(create_app(str(tmp_path / "feed"), workdir=str(tmp_path / "work"))) as client:
+        status = client.get("/api/map").json()
+    assert status["state"] == "unavailable"
+    assert status["detail"] == state.NO_TILES_ON_WINDOWS

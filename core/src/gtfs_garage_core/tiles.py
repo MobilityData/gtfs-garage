@@ -72,6 +72,8 @@ COORD_PRECISION = 6
 # catalog builder lifts the size limit instead, and a national feed then fails
 # outright: tippecanoe exits 110 having written no zoom at all. `-P` reads the
 # line-delimited input in parallel.
+# Where the desktop app's build puts tippecanoe, inside the bundle PyInstaller unpacks.
+TIPPECANOE_BUNDLE_DIR = "tippecanoe/bin"
 TIPPECANOE_ARGS = ["--force", "-zg", "--drop-densest-as-needed", "--extend-zooms-if-still-dropping", "-P", "--quiet"]
 
 
@@ -122,11 +124,17 @@ class MapTiles:
 
 
 def find_tippecanoe() -> str | None:
-    """The tippecanoe program: on PATH, or beside this Python, where pip puts it."""
+    """The tippecanoe program: the one a packaged app carries, on PATH, or beside this Python, where pip puts it."""
+    name = "tippecanoe.exe" if sys.platform == "win32" else "tippecanoe"
+    bundle = getattr(sys, "_MEIPASS", None)
+    if bundle:
+        bundled = Path(bundle) / TIPPECANOE_BUNDLE_DIR / name
+        if bundled.exists():
+            return str(bundled)
     found = shutil.which("tippecanoe")
     if found:
         return found
-    beside = Path(sys.executable).parent / ("tippecanoe.exe" if sys.platform == "win32" else "tippecanoe")
+    beside = Path(sys.executable).parent / name
     return str(beside) if beside.exists() else None
 
 
@@ -320,6 +328,9 @@ def _wait(runs: list[tuple[subprocess.Popen, Path, Path]], cancel: threading.Eve
             log.unlink(missing_ok=True)
 
 
+STOP_PROPERTIES = ("stop_code", "stop_name", "stop_url", "wheelchair_boarding", "location_type")
+
+
 class _MapSql:
     """The feature queries, written against whichever columns the feed has."""
 
@@ -355,17 +366,16 @@ class _MapSql:
     def prepare_stops(self) -> None:
         """Every stop with a position. Blank or unreadable coordinates leave a stop off the map."""
         if not self.has("stops", "stop_id", "stop_lat", "stop_lon"):
+            # The same columns as a placed stop, so the later queries need no case of their own.
+            blank = ", ".join(f"NULL::VARCHAR AS {c}" for c in STOP_PROPERTIES)
             self.temp(
                 "_map_stops",
-                "SELECT NULL::VARCHAR AS stop_id, NULL::DOUBLE AS lat, NULL::DOUBLE AS lon,"
-                " NULL::VARCHAR AS stop_name, false AS far WHERE false",
+                f"SELECT NULL::VARCHAR AS stop_id, NULL::DOUBLE AS lat, NULL::DOUBLE AS lon, {blank},"
+                " false AS far WHERE false",
             )
             self.temp("_map_near_cells", "SELECT NULL::BIGINT AS cy, NULL::BIGINT AS cx WHERE false")
             return
-        extra = ", ".join(
-            f"{self.text('stops', c, 's')} AS {c}"
-            for c in ("stop_code", "stop_name", "stop_url", "wheelchair_boarding", "location_type")
-        )
+        extra = ", ".join(f"{self.text('stops', c, 's')} AS {c}" for c in STOP_PROPERTIES)
         self.temp(
             "_map_stops_placed",
             f"""
