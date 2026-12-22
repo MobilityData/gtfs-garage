@@ -183,7 +183,7 @@ const browse = (parts: Required<ViewerParts>) => `
         parts.map
           ? `<div data-el="map-pane">
         <div data-el="map"></div>
-        <!-- Filled in while a layer streams; hidden the rest of the time. -->
+        <!-- Notes about the drawn map, such as simplified shapes. -->
         <div data-el="map-progress" hidden></div>
         <!-- While a screen, a focus or the map's tiles are still loading. -->
         <div data-el="map-working" role="status" hidden>
@@ -191,7 +191,7 @@ const browse = (parts: Required<ViewerParts>) => `
         </div>
         <!-- How many stops are far from the rest, with Show and their list. -->
         <div data-el="map-far" hidden></div>
-        <!-- Over the whole map while the server builds the feed's tiles. -->
+        <!-- Centred over the map while the server builds the tiles or a layer streams in. -->
         <div data-el="map-busy" hidden>
           <div class="map-busy-card" role="status">
             <div class="quality-spinner" aria-hidden="true"></div>

@@ -60,7 +60,7 @@ MAX_MAP_HEAP_MB = 58
 
 # Installed before any page script. The map is started hidden so the tab can be
 # weighed without it - the app skips fetching layers entirely while hidden. The
-# observer notes that a draw has begun: the progress line is hidden before the
+# observer notes that a draw has begun: the busy card is hidden before the
 # first layer arrives as well as after the last, so "hidden" alone cannot say
 # which. The peak is sampled for the report only.
 INIT_SCRIPT = """
@@ -71,8 +71,8 @@ setInterval(() => {
 }, 200);
 window.__drawStarted = false;
 new MutationObserver(() => {
-  const progress = document.querySelector('[data-el="map-progress"]');
-  if (progress && progress.textContent.startsWith('Drawing')) window.__drawStarted = true;
+  const text = document.querySelector('[data-el="map-busy-text"]');
+  if (text && text.textContent.startsWith('Drawing')) window.__drawStarted = true;
 }).observe(document, { subtree: true, childList: true, characterData: true });
 """
 
@@ -168,10 +168,9 @@ def baseline_then_draw(page) -> int:
 
 def wait_until_drawn(page) -> None:
     """Block until every map layer has finished arriving: a draw has begun and
-    the progress line no longer says it is drawing."""
+    the busy card is hidden again. Its text keeps the last count once hidden."""
     page.wait_for_function(
-        """() => window.__drawStarted
-             && !document.querySelector('[data-el="map-progress"]').textContent.startsWith('Drawing')""",
+        """() => window.__drawStarted && document.querySelector('[data-el="map-busy"]').hidden""",
         timeout=300_000,
     )
 
